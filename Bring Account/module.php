@@ -4,10 +4,24 @@ declare(strict_types=1);
 
 eval('declare(strict_types=1);namespace BringAccount {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/DebugHelper.php') . '}');
 eval('declare(strict_types=1);namespace BringAccount {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/VariableHelper.php') . '}');
+eval('declare(strict_types=1);namespace BringAccount {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/BufferHelper.php') . '}');
+eval('declare(strict_types=1);namespace BringAccount {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/SemaphoreHelper.php') . '}');
 require_once dirname(__DIR__) . '/libs/BringAPI.php';
+require_once dirname(__DIR__) . '/libs/DebugMask.php';
+require_once dirname(__DIR__) . '/libs/TokenLogic.php';
+require_once dirname(__DIR__) . '/libs/HttpHeader.php';
 
 /**
- * BringGateway
+ * BringAccount
+ *
+ * @project       Bring
+ * @file          module.php
+ * @package       Bring
+ * @author        Michael Tröger <nall4chan@gmail.com>
+ * @copyright     2024-2026 Michael Tröger
+ * @license       Custom Non-Commercial Share-Alike License (see LICENSE)
+ *
+ * @property int $RefreshFailures Anzahl aufeinanderfolgender Fehlversuche bei Login/Token-Refresh
  *
  * @method bool SendDebug(string $Message, mixed $Data, int $Format)
  */
@@ -15,6 +29,23 @@ class BringAccount extends IPSModuleStrict
 {
     use \BringAccount\DebugHelper;
     use \BringAccount\VariableHelper;
+    use \BringAccount\BufferHelper;
+    use \BringAccount\Semaphore;
+
+    /**
+     * Status: Bring ist nicht erreichbar (mehrere Versuche in Folge fehlgeschlagen).
+     */
+    private const StatusConnectionError = IS_EBASE + 2;
+    /**
+     * Fehlertext der letzten Anfrage von DoRequest (leer bei Erfolg).
+     * DoRequest gibt selbst nichts aus, der Aufrufer entscheidet, ob der Fehler gemeldet wird.
+     */
+    private string $LastError = '';
+
+    /**
+     * HTTP-Status der letzten Anfrage von DoRequest (0 = keine Antwort).
+     */
+    private int $LastHttpCode = 0;
 
     private static $http_error =
         [
@@ -23,7 +54,12 @@ class BringAccount extends IPSModuleStrict
             403 => 'Forbidden',
             404 => 'Not Found',
             405 => 'Method Not Allowed',
-            500 => 'Server error'
+            408 => 'Request Timeout',
+            429 => 'Too Many Requests',
+            500 => 'Server error',
+            502 => 'Bad Gateway',
+            503 => 'Service Unavailable',
+            504 => 'Gateway Timeout'
         ];
 
     /**
@@ -38,13 +74,14 @@ class BringAccount extends IPSModuleStrict
         $this->RegisterAttributeString(\Bring\Attribute::Name, '');
         $this->RegisterAttributeString(\Bring\Attribute::EMail, '');
         $this->RegisterAttributeString(\Bring\Attribute::Password, '');
-        $this->RegisterAttributeString(\Bring\Attribute::uuid, '');
-        $this->RegisterAttributeString(\Bring\Attribute::publicUuid, '');
+        $this->RegisterAttributeString(\Bring\Attribute::Uuid, '');
+        $this->RegisterAttributeString(\Bring\Attribute::PublicUuid, '');
         $this->RegisterAttributeString(\Bring\Attribute::AccessToken, '');
         $this->RegisterAttributeInteger(\Bring\Attribute::AccessTokenExpiresIn, 0);
         $this->RegisterAttributeString(\Bring\Attribute::RefreshToken, '');
         $this->RegisterAttributeString(\Bring\Attribute::UserImage, '');
         $this->RegisterTimer(\Bring\Timer::RefreshToken, 0, 'IPS_RequestAction(' . $this->InstanceID . ',"' . \Bring\Timer::RefreshToken . '",true);');
+        $this->RefreshFailures = 0;
     }
 
     /**
@@ -67,17 +104,17 @@ class BringAccount extends IPSModuleStrict
     {
         //Never delete this line!
         parent::ApplyChanges();
+        $this->RefreshFailures = 0;
         if ($this->ReadAttributeInteger(\Bring\Attribute::AccessTokenExpiresIn)) {
             $this->RefreshToken();
-        } else { // login
-            if ($this->ReadAttributeString(\Bring\Attribute::EMail)) {
-                $this->SendLogin(
-                    $this->ReadAttributeString(\Bring\Attribute::EMail),
-                    $this->ReadAttributeString(\Bring\Attribute::Password)
-                );
-            } else {
-                $this->SetStatus(IS_INACTIVE);
+        } elseif ($this->ReadAttributeString(\Bring\Attribute::EMail) && $this->ReadAttributeString(\Bring\Attribute::Password)) {
+            // Keine Tokens, aber gespeicherte Zugangsdaten: anmelden
+            $Error = $this->Relogin();
+            if ($Error !== '') {
+                echo $Error . PHP_EOL;
             }
+        } else {
+            $this->SetStatus(IS_INACTIVE);
         }
     }
 
@@ -98,12 +135,18 @@ class BringAccount extends IPSModuleStrict
                 $this->UpdateFormField('LoginPopup', 'visible', true);
                 break;
             case 'ClearLogin':
-                $this->WriteAttributeString(\Bring\Attribute::uuid, '');
+                // Abmelden: Sitzung, Zugangsdaten (E-Mail bleibt als Vorgabe) und Timer löschen
+                $this->ClearSession();
+                $this->WriteAttributeString(\Bring\Attribute::Uuid, '');
+                $this->WriteAttributeString(\Bring\Attribute::PublicUuid, '');
+                $this->WriteAttributeString(\Bring\Attribute::Name, '');
+                $this->WriteAttributeString(\Bring\Attribute::UserImage, '');
+                $this->WriteAttributeString(\Bring\Attribute::Password, '');
+                $this->RefreshFailures = 0;
                 $this->UpdateFormField('Name', 'caption', '');
                 $this->UpdateFormField('UserImage', 'image', '');
                 $this->UpdateFormField('ClearLogin', 'visible', false);
                 $this->UpdateFormField('Username', 'value', $this->ReadAttributeString(\Bring\Attribute::EMail));
-                $this->UpdateFormField('Password', 'value', $this->ReadAttributeString(\Bring\Attribute::Password));
                 $this->UpdateFormField('Login', 'visible', true);
                 $this->UpdateFormField('LoginPopup', 'visible', true);
                 $this->SetStatus(IS_INACTIVE);
@@ -120,30 +163,11 @@ class BringAccount extends IPSModuleStrict
      */
     public function SendLogin(string $Username, string $Password): string
     {
-        $this->SendDebug(__FUNCTION__, '', 0);
-        $Result = $this->DoRequest(
-            \Bring\Api\RequestMethod::POST,
-            'bringauth',
-            [
-                \Bring\Attribute::EMail    => $Username,
-                \Bring\Attribute::Password => $Password
-            ],
-            true
-        );
-        if ($Result === false) {
-            $this->ClearTokenAttributes();
-            return $this->Translate('Unauthorized');
+        $Error = $this->Login($Username, $Password);
+        if ($Error === '') {
+            $this->ReloadForm();
         }
-        $this->WriteAttributeString(\Bring\Attribute::EMail, $Username);
-        $this->WriteAttributeString(\Bring\Attribute::Password, $Password);
-        $this->WriteAttributeString(\Bring\Attribute::Name, $Result[\Bring\Attribute::Name]);
-        $this->WriteAttributeString(\Bring\Attribute::uuid, $Result[\Bring\Attribute::uuid]);
-        $this->WriteAttributeString(\Bring\Attribute::publicUuid, $Result[\Bring\Attribute::publicUuid]);
-        $this->UpdateTokenData($Result);
-        $this->LoadProfile($Result[\Bring\Attribute::uuid], $Result[\Bring\Attribute::publicUuid]);
-        //$this->ConnectToWS();
-        $this->ReloadForm();
-        return '';
+        return $Error;
     }
 
     /**
@@ -157,7 +181,7 @@ class BringAccount extends IPSModuleStrict
         if ($this->GetStatus() == IS_CREATING) {
             return json_encode($Form);
         }
-        if ($this->ReadAttributeString(\Bring\Attribute::uuid)) {
+        if ($this->ReadAttributeString(\Bring\Attribute::Uuid)) {
             $Form['elements'][0] = [
                 'type'    => 'Label',
                 'name'    => 'Name',
@@ -176,11 +200,9 @@ class BringAccount extends IPSModuleStrict
             $Form['actions'][0]['visible'] = false;
             $Form['actions'][1]['visible'] = true;
             $Form['actions'][1]['popup']['items'][1]['value'] = $this->ReadAttributeString(\Bring\Attribute::EMail);
-            $Form['actions'][1]['popup']['items'][2]['value'] = $this->ReadAttributeString(\Bring\Attribute::Password);
+            // Das gespeicherte Passwort wird nie ins Formular zurückgeschrieben.
             $Form['actions'][2]['visible'] = true;
         }
-        $this->SendDebug('FORM', json_encode($Form), 0);
-        $this->SendDebug('FORM', json_last_error_msg(), 0);
         return json_encode($Form);
     }
 
@@ -198,52 +220,158 @@ class BringAccount extends IPSModuleStrict
             case IS_ACTIVE:
                 break;
             case IS_INACTIVE:
-                set_error_handler([$this, 'ModulErrorHandler']);
-                trigger_error($this->Translate('Instance is inactive'), E_USER_WARNING);
-                restore_error_handler();
+                echo $this->Translate('Instance is inactive') . PHP_EOL;
                 return serialize(false);
             default:
-                set_error_handler([$this, 'ModulErrorHandler']);
-                trigger_error($this->Translate('Instance is in error state'), E_USER_WARNING);
-                restore_error_handler();
+                echo $this->Translate('Instance is in error state') . PHP_EOL;
                 return serialize(false);
         }
 
-        $Data[\Bring\FlowToParent::Url] = str_replace('%%%UserUuid%%%', $this->ReadAttributeString(\Bring\Attribute::uuid), $Data[\Bring\FlowToParent::Url]);
-        foreach ($Data[\Bring\FlowToParent::Payload] as $Key => &$Value) {
-            $Value = str_replace('%%%UserUuid%%%', $this->ReadAttributeString(\Bring\Attribute::uuid), $Value);
-            $Value = str_replace('%%%PublicUserUuid%%%', $this->ReadAttributeString(\Bring\Attribute::publicUuid), $Value);
+        $Data[\Bring\FlowToParent::Url] = str_replace('%%%UserUuid%%%', $this->ReadAttributeString(\Bring\Attribute::Uuid), $Data[\Bring\FlowToParent::Url]);
+        foreach ($Data[\Bring\FlowToParent::Payload] as &$Value) {
+            $Value = str_replace('%%%UserUuid%%%', $this->ReadAttributeString(\Bring\Attribute::Uuid), $Value);
+            $Value = str_replace('%%%PublicUserUuid%%%', $this->ReadAttributeString(\Bring\Attribute::PublicUuid), $Value);
         }
+        unset($Value);
+        $UsedToken = $this->ReadAttributeString(\Bring\Attribute::AccessToken);
         $Result = $this->DoRequest(
             $Data[\Bring\FlowToParent::Method],
             '' . $Data[\Bring\FlowToParent::Url],
             $Data[\Bring\FlowToParent::Payload]
         );
+        $Reported = false;
+        if (($Result === false) && ($this->LastHttpCode == 401)) {
+            // Token abgelaufen (z.B. nach längerer Pause): erneuern und die Anfrage einmal wiederholen
+            $this->SendDebug(__FUNCTION__, 'Token rejected, refresh and retry', 0);
+            if ($this->RefreshToken($UsedToken)) {
+                $Result = $this->DoRequest(
+                    $Data[\Bring\FlowToParent::Method],
+                    '' . $Data[\Bring\FlowToParent::Url],
+                    $Data[\Bring\FlowToParent::Payload]
+                );
+            } else {
+                $Reported = true; // RefreshToken hat den Fehler bereits gemeldet
+            }
+        }
+        if (($Result === false) && !$Reported) {
+            echo $this->LastError . PHP_EOL;
+        }
         return serialize($Result);
     }
 
     /**
-     * ModulErrorHandler
+     * Login
      *
-     * @param  int $errno
-     * @param  string $errstr
-     * @return true
+     * Meldet am Server an und speichert Sitzung und Zugangsdaten.
+     * Gibt im Fehlerfall den Fehlertext zurück, sonst einen leeren String. Es erfolgt keine Ausgabe.
+     *
+     * @param  string $Username
+     * @param  string $Password
+     * @return string
      */
-    protected function ModulErrorHandler(int $errno, string $errstr): bool
+    private function Login(string $Username, string $Password): string
     {
-        echo $errstr . PHP_EOL;
-        return true;
+        $this->SendDebug(__FUNCTION__, '', 0);
+        $Result = $this->DoRequest(
+            \Bring\Api\RequestMethod::POST,
+            'bringauth',
+            [
+                \Bring\Attribute::EMail    => $Username,
+                \Bring\Attribute::Password => $Password
+            ],
+            true
+        );
+        if ($Result !== false && !\Bring\TokenLogic::IsValidLogin($Result)) {
+            $this->SendDebug(__FUNCTION__, 'Unexpected login response', 0);
+            $this->LastError = $this->Translate('Invalid response from server');
+            $this->LastHttpCode = 0; // wie ein Verbindungsfehler behandeln: später erneut versuchen
+            $Result = false;
+        }
+        if ($Result === false) {
+            if (\Bring\TokenLogic::IsTransientError($this->LastHttpCode)) {
+                $this->ScheduleRetry();
+            } else {
+                $this->ClearTokenAttributes();
+            }
+            return $this->LastError ?: $this->Translate('Unauthorized');
+        }
+        $this->RefreshFailures = 0;
+        $this->WriteAttributeString(\Bring\Attribute::EMail, $Username);
+        $this->WriteAttributeString(\Bring\Attribute::Password, $Password);
+        $this->WriteAttributeString(\Bring\Attribute::Name, $Result[\Bring\Attribute::Name]);
+        $this->WriteAttributeString(\Bring\Attribute::Uuid, $Result[\Bring\Attribute::Uuid]);
+        $this->WriteAttributeString(\Bring\Attribute::PublicUuid, $Result[\Bring\Attribute::PublicUuid]);
+        $this->UpdateTokenData($Result);
+        $this->LoadProfile($Result[\Bring\Attribute::Uuid], $Result[\Bring\Attribute::PublicUuid]);
+        return '';
     }
 
     /**
-     * RefrehToken
+     * Relogin
      *
-     * @return void
+     * Meldet mit den gespeicherten Zugangsdaten neu an.
+     * Gibt im Fehlerfall den Fehlertext zurück, sonst einen leeren String.
+     *
+     * @return string
      */
-    private function RefreshToken(): void
+    private function Relogin(): string
     {
+        $Username = $this->ReadAttributeString(\Bring\Attribute::EMail);
+        $Password = $this->ReadAttributeString(\Bring\Attribute::Password);
+        if ($Username === '' || $Password === '') {
+            $this->ClearTokenAttributes();
+            return $this->Translate('Login error');
+        }
+        return $this->Login($Username, $Password);
+    }
+
+    /**
+     * RefreshToken
+     *
+     * Erneuert die Tokens. Bei ungültigen Tokens wird mit den gespeicherten Zugangsdaten neu angemeldet,
+     * bei vorübergehenden Fehlern bleiben die Tokens erhalten und es wird später erneut versucht.
+     * Fehler werden per echo gemeldet. Parallele Aufrufe werden über eine Semaphore nacheinander ausgeführt.
+     *
+     * @param  string $RejectedToken Token, das der Server abgelehnt hat. Hat ein paralleler Aufruf das Token inzwischen
+     *                               erneuert, wird nicht noch einmal erneuert.
+     * @return bool true, wenn danach eine gültige Sitzung besteht
+     */
+    private function RefreshToken(string $RejectedToken = ''): bool
+    {
+        // Eine Anfrage dauert bis zu 5 s, daher länger als der Standard der Semaphore warten.
+        $Locked = false;
+        for ($i = 0; ($i < 20) && !$Locked; $i++) {
+            $Locked = $this->lock('Token');
+        }
+        if (!$Locked) {
+            echo $this->Translate('Token refresh is already in progress') . PHP_EOL;
+            return false;
+        }
+        try {
+            return $this->DoRefreshToken($RejectedToken);
+        } finally {
+            $this->unlock('Token');
+        }
+    }
+
+    /**
+     * DoRefreshToken
+     *
+     * @param  string $RejectedToken
+     * @return bool
+     */
+    private function DoRefreshToken(string $RejectedToken): bool
+    {
+        $CurrentToken = $this->ReadAttributeString(\Bring\Attribute::AccessToken);
+        if (($RejectedToken !== '') && ($CurrentToken !== '') && ($CurrentToken !== $RejectedToken)) {
+            $this->SendDebug(__FUNCTION__, 'Token was already renewed by another call', 0);
+            return true;
+        }
         $this->SetTimerInterval(\Bring\Timer::RefreshToken, 0);
         $this->SendDebug(__FUNCTION__, '', 0);
+        if ($CurrentToken === '') {
+            return $this->ReportLoginError($this->Relogin());
+        }
         $Result = $this->DoRequest(
             \Bring\Api\RequestMethod::POST,
             'bringauth/token',
@@ -252,16 +380,59 @@ class BringAccount extends IPSModuleStrict
                 \Bring\Attribute::RefreshToken    => $this->ReadAttributeString(\Bring\Attribute::RefreshToken)
             ]
         );
-        if ($Result === false) {
-            $this->ClearTokenAttributes();
-            return;
+        if ($Result !== false && !\Bring\TokenLogic::IsValidToken($Result)) {
+            $this->SendDebug(__FUNCTION__, 'Unexpected token response', 0);
+            $this->LastError = $this->Translate('Invalid response from server');
+            $this->LastHttpCode = 0; // wie ein Verbindungsfehler behandeln: später erneut versuchen
+            $Result = false;
         }
+        if ($Result === false) {
+            if (\Bring\TokenLogic::IsAuthError($this->LastHttpCode)) {
+                // Tokens ungültig: mit den gespeicherten Zugangsdaten neu anmelden
+                return $this->ReportLoginError($this->Relogin());
+            }
+            $this->ScheduleRetry();
+            echo $this->LastError . PHP_EOL;
+            return false;
+        }
+        $this->RefreshFailures = 0;
         $this->UpdateTokenData($Result);
         $this->UpdateFormField('ClearLogin', 'visible', true);
         $this->UpdateFormField('Login', 'visible', false);
-        if ($this->GetStatus() != IS_ACTIVE) {
-            $this->SetStatus(IS_ACTIVE);
-            //$this->ConnectToWS();
+        return true;
+    }
+
+    /**
+     * ReportLoginError
+     *
+     * Meldet einen Fehler von Login/Relogin per echo.
+     *
+     * @param  string $Error Fehlertext oder leer bei Erfolg
+     * @return bool true, wenn kein Fehler vorlag
+     */
+    private function ReportLoginError(string $Error): bool
+    {
+        if ($Error === '') {
+            return true;
+        }
+        echo $Error . PHP_EOL;
+        return false;
+    }
+
+    /**
+     * ScheduleRetry
+     *
+     * Merkt einen vorübergehenden Fehler, plant einen neuen Versuch und setzt nach mehreren Fehlversuchen in Folge den Fehlerstatus.
+     *
+     * @return void
+     */
+    private function ScheduleRetry(): void
+    {
+        $this->RefreshFailures = $this->RefreshFailures + 1;
+        $this->SendDebug(__FUNCTION__, $this->RefreshFailures, 0);
+        $this->SetTimerInterval(\Bring\Timer::RefreshToken, \Bring\TokenLogic::RetryInterval);
+        if ($this->RefreshFailures >= \Bring\TokenLogic::MaxFailures) {
+            $this->SetStatus(self::StatusConnectionError);
         }
     }
 
@@ -277,7 +448,7 @@ class BringAccount extends IPSModuleStrict
             \Bring\Api\RequestMethod::GET,
             'bringusers/profilepictures/' . $publicUuid
         );
-        $this->SendDebug(__FUNCTION__, $Result, 0);
+        $this->SendDebug(__FUNCTION__, \Bring\DebugMask::Image($Result), 0);
 
         if ($Result) {
             $this->WriteAttributeString(\Bring\Attribute::UserImage, $Result);
@@ -286,13 +457,14 @@ class BringAccount extends IPSModuleStrict
     }
 
     /**
-     *   Handles the request to the server
+     * Sendet eine Anfrage an den Bring Server und wertet die Antwort aus.
+     * Es erfolgt keine Ausgabe, der Fehlertext steht danach in $LastError, der HTTP-Status in $LastHttpCode.
      *
-     *   @param string   $RequestMethod   The HTTP request type.
-     *   @param string   $RequestURL      contains the request URL
-     *   @param array    $Payload    The parameters we send with the request
-     *   @param bool     $IsLogin   True on login command, otherwise false (That is necessary because it sends the API-KEY with the request)
-     *   @return array|string|bool  The answer string from the server
+     * @param string $RequestMethod GET, POST oder PUT
+     * @param string $RequestURL    URL relativ zu Bring\Api::BringRestURL
+     * @param array  $Payload       Parameter der Anfrage (bei POST/PUT als Formulardaten oder als ein JSON-String in Index 0)
+     * @param bool   $IsLogin       true beim Login (ohne Tokens und Benutzer-UUID im Header)
+     * @return array|string|bool    Dekodierte JSON-Antwort, Data-URI bei Bildern, true bei leerer Antwort auf POST/PUT, false bei Fehlern
      */
     private function DoRequest(string $RequestMethod = \Bring\Api\RequestMethod::GET, string $RequestURL = '', array $Payload = [], bool $IsLogin = false): array|string|bool
     {
@@ -321,21 +493,22 @@ class BringAccount extends IPSModuleStrict
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_HEADER, true);
         curl_setopt($ch, CURLINFO_HEADER_OUT, true);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT_MS, 3000);
         curl_setopt($ch, CURLOPT_TIMEOUT_MS, 5000);
         /** @var array $_IPS */
         $this->SendDebug('RequestMethod:' . $_IPS['THREAD'], $RequestMethod, 0);
         $this->SendDebug('RequestURL:' . $_IPS['THREAD'], $RequestURL, 0);
         curl_setopt($ch, CURLOPT_HTTPHEADER, $RequestHeader);
-        $this->SendDebug('RequestHeader:' . $_IPS['THREAD'], $RequestHeader, 0);
-        $this->SendDebug('RequestData:' . $_IPS['THREAD'], $Payload, 0);
+        // Zugangsdaten (Passwort, Tokens, Cookies) nie im Klartext ins Debug.
+        $this->SendDebug('RequestHeader:' . $_IPS['THREAD'], \Bring\DebugMask::HeaderLines($RequestHeader), 0);
+        $this->SendDebug('RequestData:' . $_IPS['THREAD'], \Bring\DebugMask::Data($Payload), 0);
         $response = curl_exec($ch);
 
         $HttpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         if ($HttpCode != 0) {
-            $this->SendDebug('Request Headers:' . $_IPS['THREAD'], curl_getinfo($ch)['request_header'], 0);
+            $this->SendDebug('Request Headers:' . $_IPS['THREAD'], \Bring\DebugMask::HeaderBlock((string) curl_getinfo($ch, CURLINFO_HEADER_OUT)), 0);
         }
         $curl_errno = curl_errno($ch);
-        curl_close($ch);
         $Header = '';
         $Result = '';
         if (!is_bool($response)) {
@@ -346,14 +519,17 @@ class BringAccount extends IPSModuleStrict
                 $Result = '';
             }
         }
-        $this->SendDebug('Result Headers:' . $_IPS['THREAD'], $Header, 0);
-        $this->SendDebug('Result Body:' . $_IPS['THREAD'], $Result, 0);
+        $MimeType = \Bring\HttpHeader::MimeType(\Bring\HttpHeader::Parse($Header));
+        $this->SendDebug('Result Headers:' . $_IPS['THREAD'], \Bring\DebugMask::HeaderBlock($Header), 0);
+        $this->SendDebug('Result Body:' . $_IPS['THREAD'], \Bring\DebugMask::Body((string) $Result, $MimeType), 0);
 
-        set_error_handler([$this, 'ModulErrorHandler']);
+        $this->LastError = '';
+        $this->LastHttpCode = $HttpCode;
         switch ($HttpCode) {
             case 0:
-                $this->SendDebug('CURL ERROR', \Bring\Api::$CURL_error_codes[$curl_errno], 0);
-                trigger_error(\Bring\Api::$CURL_error_codes[$curl_errno], E_USER_WARNING);
+                $ErrorText = curl_strerror($curl_errno);
+                $this->SendDebug('CURL ERROR', $ErrorText, 0);
+                $this->LastError = $this->Translate('Connection error') . ': ' . $ErrorText;
                 $Result = false;
                 break;
             case 202:
@@ -362,38 +538,36 @@ class BringAccount extends IPSModuleStrict
                     $Result = true;
                 }
                 break;
-            case 400:
-            case 401:
-            case 403:
-            case 404:
-            case 405:
-            case 500:
-                $this->SendDebug(self::$http_error[$HttpCode], $HttpCode, 0);
-                trigger_error(self::$http_error[$HttpCode], E_USER_WARNING);
-                $Result = false;
-                break;
             default:
+                if ($HttpCode >= 400) {
+                    $ErrorText = self::$http_error[$HttpCode] ?? 'HTTP error';
+                    $this->SendDebug($ErrorText, $HttpCode, 0);
+                    $this->LastError = $this->Translate($ErrorText) . ' (' . $HttpCode . ')';
+                    $Result = false;
+                    break;
+                }
                 if (($RequestMethod != \Bring\Api\RequestMethod::GET) && ($Result == '')) {
                     $Result = true;
                 } else {
-                    $Headers = self::http_parse_headers($Header);
-                    $Headers['content-type'] ?? '';
-                    switch ($Headers['content-type']) {
+                    switch ($MimeType) {
                         case 'image/jpeg':
                         case 'image/jpg':
                         case 'image/png':
-                            //$Result='data:'.$Headers['content-type'].';base64,' . base64_encode($Result);
-                            $Result = 'data:image/png;base64,' . base64_encode($Result);
+                            $Result = 'data:' . ($MimeType == 'image/jpg' ? 'image/jpeg' : $MimeType) . ';base64,' . base64_encode($Result);
                             break;
                         default:
                             $Result = json_decode($Result, true);
+                            if ($Result === null) {
+                                $this->SendDebug('JSON ERROR', json_last_error_msg(), 0);
+                                $this->LastError = $this->Translate('Invalid response from server');
+                                $Result = false;
+                            }
                             break;
                     }
                 }
                 break;
         }
-        restore_error_handler();
-        $this->SendDebug('Result:' . $_IPS['THREAD'], $Result, 0);
+        $this->SendDebug('Result:' . $_IPS['THREAD'], is_array($Result) ? \Bring\DebugMask::Data($Result) : \Bring\DebugMask::Image($Result), 0);
         return $Result;
     }
 
@@ -401,7 +575,7 @@ class BringAccount extends IPSModuleStrict
      * BuildPayload
      *
      * @param  array $Payload
-     * @param  bool $isJSON
+     * @param  string $ContentType wird mit dem passenden Content-Type belegt
      * @return string
      */
     private static function BuildPayload(array $Payload, string &$ContentType): string
@@ -428,7 +602,7 @@ class BringAccount extends IPSModuleStrict
             $Header[] = 'Content-Type: ' . $ContentType;
         }
         if (!$isLogin) {
-            $Header[] = 'X-BRING-USER-UUID: ' . $this->ReadAttributeString(\Bring\Attribute::uuid);
+            $Header[] = 'X-BRING-USER-UUID: ' . $this->ReadAttributeString(\Bring\Attribute::Uuid);
             $Header[] = 'Authorization: Bearer ' . $this->ReadAttributeString(\Bring\Attribute::AccessToken);
             $Header[] = 'Cookie: refresh_token=' . $this->ReadAttributeString(\Bring\Attribute::RefreshToken);
         }
@@ -436,16 +610,29 @@ class BringAccount extends IPSModuleStrict
     }
 
     /**
-     * ClearAllAttributes
+     * ClearTokenAttributes
      *
      * @return void
      */
     private function ClearTokenAttributes(): void
     {
+        $this->ClearSession();
+        $this->SetStatus(IS_EBASE + 1);
+    }
+
+    /**
+     * ClearSession
+     *
+     * Löscht Tokens und stoppt den Refresh-Timer.
+     *
+     * @return void
+     */
+    private function ClearSession(): void
+    {
+        $this->SetTimerInterval(\Bring\Timer::RefreshToken, 0);
         $this->WriteAttributeString(\Bring\Attribute::AccessToken, '');
         $this->WriteAttributeString(\Bring\Attribute::RefreshToken, '');
         $this->WriteAttributeInteger(\Bring\Attribute::AccessTokenExpiresIn, 0);
-        $this->SetStatus(IS_EBASE + 1);
     }
 
     /**
@@ -460,152 +647,10 @@ class BringAccount extends IPSModuleStrict
         $this->WriteAttributeString(\Bring\Attribute::RefreshToken, $TokenData[\Bring\Attribute::RefreshToken]);
         $Timestamp = time() + $TokenData[\Bring\Attribute::AccessTokenExpiresIn];
         $this->WriteAttributeInteger(\Bring\Attribute::AccessTokenExpiresIn, $Timestamp);
-        $Interval = ($TokenData[\Bring\Attribute::AccessTokenExpiresIn] - 300) * 1000;
+        $Interval = \Bring\TokenLogic::RefreshInterval($TokenData[\Bring\Attribute::AccessTokenExpiresIn]);
         $this->SetTimerInterval(\Bring\Timer::RefreshToken, $Interval);
         $this->SendDebug('TokenExpire', $Timestamp, 0);
         $this->SendDebug('Set Token Refresh Interval', $Interval, 0);
         $this->SetStatus(IS_ACTIVE);
     }
-
-    /**
-     * http_parse_headers
-     *
-     * @param  mixed $raw_headers
-     * @return string
-     */
-    private static function http_parse_headers(string $raw_headers): array
-    {
-        $headers = [];
-        $key = '';
-
-        foreach (explode("\n", $raw_headers) as $i => $h) {
-            $h = explode(':', $h, 2);
-
-            if (isset($h[1])) {
-                if (!isset($headers[$h[0]])) {
-                    $headers[$h[0]] = trim($h[1]);
-                } elseif (is_array($headers[$h[0]])) {
-                    $headers[$h[0]] = array_merge($headers[$h[0]], [trim($h[1])]);
-                } else {
-                    $headers[$h[0]] = array_merge([$headers[$h[0]]], [trim($h[1])]);
-                }
-
-                $key = $h[0];
-            } else {
-                if (substr($h[0], 0, 1) == "\t") {
-                    $headers[$key] .= "\r\n\t" . trim($h[0]);
-                } elseif (!$key) {
-                    $headers[0] = trim($h[0]);
-                }
-            }
-        }
-        $headers = array_change_key_case($headers, CASE_LOWER);
-        return $headers;
-    }
-
-    /**
-     * ReceiveData
-     *
-     * @todo WebSocket aktuell ohne Funktion seitens Bring
-     * @param  mixed $JSONString
-     * @return string
-     */
-    /*
-    public function ReceiveData($JSONString): string
-    {
-        $Data = explode("\x0", hex2bin((json_decode($JSONString))->Buffer))[0];
-        $this->DecodePacket($Data);
-        return '';
-    }
-     */
-
-    /**
-     * SendToWS
-     *
-     * @todo WebSocket aktuell ohne Funktion seitens Bring
-     * @param  string $Data
-     * @return void
-     */
-    /*
-    public function SendToWS(string $Data): void
-    {
-        $JSON = json_encode([
-            \Bring\FlowToWebSocket::DataID     => \Bring\GUID::SendToWS,
-            \Bring\FlowToWebSocket::Buffer     => bin2hex($Data)
-        ]);
-        @$this->SendDataToParent($JSON);
-    }
-     */
-
-    /**
-     * ConnectToWS
-     *
-     * @todo WebSocket aktuell ohne Funktion seitens Bring
-     * @return void
-     */
-    /*
-    private function ConnectToWS(): void
-    {
-        $this->SendToWS("CONNECT\nlogin:webapp\npasscode:RVFiufPWELR6\nhost:bringwebapp\naccept-version:1.2,1.1,1.0\nheart-beat:25000,25000\n\n\x0");
-    }
-     */
-
-    /**
-     * SubscribeToWS
-     *
-     * @todo WebSocket aktuell ohne Funktion seitens Bring
-     * @return void
-     */
-    /*
-    private function SubscribeToWS(): void
-    {
-        $Data = "SUBSCRIBE\n" .
-                'id:sub-' . time() . "123-600\n" .
-                'destination:/exchange/sync/' . $this->ReadAttributeString(\Bring\Attribute::uuid) . "\n" .
-                "ack:client\n\n\x0";
-        $this->SendToWS($Data);
-
-        $Data = "SUBSCRIBE\n" .
-                'id:sub-' . time() . "312-600\n" .
-                'destination:/exchange/sync/' . $this->ReadAttributeString(\Bring\Attribute::publicUuid) . "\n" .
-                "ack:client\n\n\x0";
-        $this->SendToWS($Data);
-
-        $Data = "SUBSCRIBE\n" .
-                'id:sub-' . time() . "456-600\n" .
-                'destination:/exchange/sync/527a5b13-88b9-4743-a693-3de79cabe093' . "\n" .
-                "ack:client\n\n\x0";
-        $this->SendToWS($Data);
-
-    }
-     */
-
-    /**
-     * DecodePacket
-     *
-     * @todo WebSocket aktuell ohne Funktion seitens Bring
-     * @param  string $Data
-     * @return void
-     */
-    /*
-    private function DecodePacket(string $DataLines): void
-    {
-        $this->SendDebug(__FUNCTION__, $DataLines, 0);
-        if ($DataLines == "\n") {
-            $this->SendToWS("\n");
-            return;
-        }
-        $Data = explode("\n", $DataLines);
-        switch ($Data[0]) {
-            case 'CONNECTED':
-                $this->SubscribeToWS();
-                break;
-            case 'CLOSED':
-                //reconnect
-                break;
-        }
-        return;
-    }
-     */
-
 }

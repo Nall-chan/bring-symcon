@@ -1,7 +1,7 @@
 [![SDK](https://img.shields.io/badge/Symcon-PHPModul-red.svg)](https://www.symcon.de/service/dokumentation/entwicklerbereich/sdk-tools/sdk-php/)
 [![Module Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FNall-chan%2Fbring-symcon%2Frefs%2Fheads%2Fmaster%2Flibrary.json&query=%24.version&label=Modul%20Version&color=blue)](https://community.symcon.de/t/modul-bring-einkauflisten-in-symcon/139030)
 [![Symcon Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FNall-chan%2Fbring-symcon%2Frefs%2Fheads%2Fmaster%2Flibrary.json&query=%24.compatibility.version&suffix=%3E&label=Symcon%20Version&color=green)](https://www.symcon.de/de/service/dokumentation/installation/migrationen/v80-v81-q3-2025/)  
-[![License](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-green.svg)](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+[![License](https://img.shields.io/badge/License-Custom--NC--SA-green.svg)](#10-lizenz)
 [![Check Style](https://github.com/Nall-chan/bring-symcon/workflows/Check%20Style/badge.svg)](https://github.com/Nall-chan/bring-symcon/actions)
 [![Run Tests](https://github.com/Nall-chan/bring-symcon/workflows/Run%20Tests/badge.svg)](https://github.com/Nall-chan/bring-symcon/actions)  
 [![PayPal.Me](https://img.shields.io/badge/PayPal-Me-lightblue.svg)](#2-spenden)
@@ -20,7 +20,7 @@ Abbilden einer Einkaufliste in Symcon.
 - [5. Statusvariablen](#5-statusvariablen)
 - [6. Visualisierung](#6-visualisierung)
   - [Kachel Visualisierung](#kachel-visualisierung)
-  - [WebFront](#webfront)
+  - [WebFront Visualisierung](#webfront-visualisierung)
 - [7. PHP-Befehlsreferenz](#7-php-befehlsreferenz)
 - [8. Aktionen](#8-aktionen)
 - [9. Anhang](#9-anhang)
@@ -30,34 +30,60 @@ Abbilden einer Einkaufliste in Symcon.
 
 ## 1. Funktionsumfang
 
-- Abbilden einer Bring!-Liste in Symcon
-- Funktionen zum anpassen der Liste  
-- Senden von Bring! Benachrichtigungen
+- Abbilden einer Bring!-Liste in Symcon (Artikel unter `Kaufen` und `Zuletzt verwendet`)
+- Artikel hinzufügen, abhaken (nach `Zuletzt verwendet` verschieben) und mit einer Spezifikation versehen, per Textbox, Kachel oder PHP-Funktion
+- Eigene Kachel für die Kachel-Visualisierung mit Artikelbildern und Suche
+- Senden von Bring! Benachrichtigungen, auf Wunsch automatisch nach Änderungen aus Symcon
+- Automatische Aktualisierung der Liste in einstellbarem Intervall
 
 ## 2. Voraussetzungen
 
 - IP-Symcon ab Version 8.1
+- Eine [Bring! Konto-Instanz](../Bring%20Account/README.md), bei der ein Konto angemeldet ist
 
 ## 3. Software-Installation
 
-- Dieses Modul ist Bestandteil der [Bring!-Library](../README.md#2-software-installation).  
+- Dieses Modul ist Bestandteil der [Bring!-Library](../README.md#3-software-installation).  
 
 ## 4. Einrichten der Instanzen in IP-Symcon
+
+Die Instanzen für die Listen eines Kontos werden am einfachsten über den [Bring! Konfigurator](../Bring%20Configurator/README.md) angelegt.  
 
 __Konfigurationsseite:__  
 
 ![Instanzen](imgs/config.png)  
 
-| Name                              | Text                                                        | Typ    | Beschreibung                                                                                                 |
-| --------------------------------- | ----------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------ |
-| listUuid                          | Liste                                                       | string | Auswahl der gewünschten Liste                                                                                |
-| RefreshInterval                   | Aktualisierungsintervall                                    | int    | Intervall für den Download der Liste                                                                         |
-| EnableTextboxVariable             | Textbox-Variable erstellen                                  | bool   | Textbox für das WebFront                                                                                     |
-| EnableRefreshIntegerVariable      | Schaltfläche zum Aktualisieren erstellen                    | bool   | Für manuellen Download der Liste                                                                             |
-| EnableNotificationIntegerVariable | Schaltfläche zum senden von Benachrichtigung erstellen      | bool   | Versendet eine Bring! Benachrichtigung                                                                       |
-| EnableNotificationStringVariable  | Textfeld zum senden einer Artikelbenachrichtigung erstellen | bool   | Textfeld dessen Inhalt als Benachrichtigung gesendet wird                                                    |
-| EnableTileDisplay                 | Kachel Visualisierung aktivieren                            | bool   | Sofern aktiv, wird eine spezielle Kachel für die Kachel-Visualisierung genutzt                               |
-| AutomaticallySendNotification     | Automatische Benachrichtigung senden                        | int    | Zeit in Sekunden nach welcher eine Änderung der Liste aus Symcon eine Bring! Benachrichtigung sendet (0=aus) |
+| Eigenschaft                                                 | Name                              | Typ    | Standardwert | Beschreibung                                                                                                                                                  |
+| ----------------------------------------------------------- | --------------------------------- | ------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Liste                                                       | listUuid                          | string | (leer)       | UUID der gewünschten Liste, die Auswahl zeigt die Namen der Listen des Kontos                                                                                 |
+| Aktualisierungsintervall                                    | RefreshInterval                   | int    | 0            | Intervall in Sekunden für den Download der Liste (0 = keine automatische Aktualisierung, empfohlen sind 60 Sekunden oder mehr)                                |
+| Textbox-Variable erstellen                                  | EnableTextboxVariable             | bool   | true         | Textbox mit den Artikeln unter `Kaufen`                                                                                                                       |
+| Schaltfläche zum Aktualisieren erstellen                    | EnableRefreshIntegerVariable      | bool   | true         | Für manuellen Download der Liste                                                                                                                              |
+| Schaltfläche zum Senden von Benachrichtigung erstellen      | EnableNotificationIntegerVariable | bool   | true         | Versendet eine Bring! Benachrichtigung                                                                                                                        |
+| Textfeld zum Senden einer Artikelbenachrichtigung erstellen | EnableNotificationStringVariable  | bool   | true         | Textfeld, dessen Inhalt als Benachrichtigung `dringend benötigt` gesendet wird                                                                                |
+| Kachel Visualisierung aktivieren                            | EnableTileDisplay                 | bool   | true         | Sofern aktiv, wird eine spezielle Kachel für die Kachel-Visualisierung genutzt                                                                                |
+| Automatische Benachrichtigung senden                        | AutomaticallySendNotification     | int    | 0            | Zeit in Sekunden, nach der eine Änderung der Liste aus Symcon eine Bring! Benachrichtigung `CHANGED_LIST` sendet. Zulässig sind `0` (nie), `1`, `15`, `30`, `60` |
+
+Beispiel zum Setzen der Eigenschaften per Script:  
+
+```php
+IPS_SetProperty(12345, 'listUuid', '527a5b13-88b9-4743-a693-3de79cabe093');
+IPS_SetProperty(12345, 'RefreshInterval', 300);
+IPS_SetProperty(12345, 'AutomaticallySendNotification', 0);
+IPS_ApplyChanges(12345);
+```
+
+> [!NOTE]
+> Wird eine Variable abgewählt, wird sie beim Übernehmen gelöscht. Die Namen der Variablen werden vom Modul nie verändert.
+
+__Status der Instanz:__
+
+| Status | Bedeutung                                                                                         |
+| :----: | :------------------------------------------------------------------------------------------------ |
+|  102   | Aktiv                                                                                             |
+|  104   | Inaktiv, die [Bring! Konto-Instanz](../Bring%20Account/README.md) ist nicht aktiv                 |
+|  201   | Es ist keine Liste ausgewählt oder die Listen-ID ist ungültig                                     |
+|  202   | Die Anfrage an Bring! ist fehlgeschlagen, die Liste konnte nicht geladen werden                   |
 
 ## 5. Statusvariablen
 
@@ -65,32 +91,54 @@ Die Statusvariablen/Kategorien werden automatisch angelegt. Das Löschen einzeln
 
 ### Statusvariablen <!-- omit in toc -->
 
-| Ident      | Name                                    | Typ    | Beschreibung                                              |
-| ---------- | --------------------------------------- | ------ | --------------------------------------------------------- |
-| TextBox    | Kaufen                                  | string | TextBox mit allen Artikeln der Liste.                     |
-| Reload     | Liste neu lade                          | int    | Aktions-Variable für neu laden der Liste.                 |
-| Notify     | Sende Benachrichtigung                  | string | Senden von einer Bring! Benachrichtigung                  |
-| UrgentItem | Sende dringende Artikelbenachrichtigung | string | Text wird als dringende Artikelbenachrichtigung versendet |
+| Ident      | Name                                    | Typ    | Beschreibung                                                                                                    |
+| ---------- | --------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------- |
+| TextBox    | Kaufen                                  | string | TextBox mit allen Artikeln der Liste unter `Kaufen`, ein Artikel je Zeile im Format `Artikel (Spezifikation)`.  |
+| Reload     | Liste neu laden                         | int    | Aktions-Variable für neu laden der Liste.                                                                       |
+| Notify     | Sende Benachrichtigung                  | string | Senden von einer Bring! Benachrichtigung (`SHOPPING_DONE`, `GOING_SHOPPING`, `CHANGED_LIST`)                    |
+| UrgentItem | Sende dringende Artikelbenachrichtigung | string | Text wird als dringende Artikelbenachrichtigung versendet                                                       |
+
+__Bearbeiten der Textbox `Kaufen`:__  
+
+Wird der Text der Variable geändert, werden die Unterschiede zur Liste an Bring! gesendet:  
+
+- Eine neue Zeile fügt den Artikel der Liste hinzu.
+- Eine entfernte Zeile verschiebt den Artikel nach `Zuletzt verwendet`.
+- Ändert sich der Text in der Klammer, wird die Spezifikation des Artikels geändert.
+- Leere Zeilen werden ignoriert, ein mehrfach eingetragener Artikel zählt einmal.
 
 ## 6. Visualisierung
 
 ### Kachel Visualisierung
 
-![Kachel](imgs/tile.png)  
+![Kachel 1 × 1](imgs/tile_instance_1x1.png)  
 
-![Kachel maximiert](imgs/tile_max.png)  
+![Kachel 3 × 2](imgs/tile_instance_3x2.png)  
 
-### WebFront
+![Kachel 7 × 4](imgs/tile_instance_7x4.png)  
+
+![Kachel maximiert](imgs/tile_list.png)  
+
+In der Kachel werden die Artikel mit ihrem Bild angezeigt. Ein Klick auf einen Artikel unter `Kaufen` verschiebt ihn nach `Zuletzt verwendet`, ein Klick auf einen Artikel unter `Zuletzt verwendet` setzt ihn wieder auf die Liste. Die Spezifikation kann im Textfeld unter dem Artikel mit der Eingabetaste geändert werden. Über die Suchzeile können Artikel gesucht und mit der Eingabetaste hinzugefügt werden.  
+Artikel, die in der Bring!-App gelöscht werden, verschwinden nach der nächsten Aktualisierung der Liste auch aus der Kachel. Der runde Knopf neben der Suchzeile lädt die Liste sofort neu.  
+Ab Symcon 9.1 nutzt die Instanz den Visualisierungstyp `Vollbild`, damit die eigene Kachel auch maximiert angezeigt wird.  
+
+### WebFront Visualisierung
 
 ![WebFront](imgs/webfront.png)  
 
+> [!NOTE]
+> Das klassische WebFront zeigt die Symbole der Variablen (Font Awesome) nicht an. Die Kachel-Visualisierung zeigt sie an.
+
 ## 7. PHP-Befehlsreferenz
+
+Alle Funktionen geben im Fehlerfall `false` zurück und melden die Ursache als Fehlermeldung an den Aufrufer. `$InstanzID` ist in allen Funktionen die Objekt-ID der Bring! List-Instanz.  
 
 ```php
 boolean BRING_UpdateList(integer $InstanzID);
 ```
 
-Neu laden der Liste.
+Lädt die Liste neu, aktualisiert die Statusvariablen und die Kachel. Gibt `true` zurück, wenn die Liste geladen wurde.  
 
 Beispiel:  
 
@@ -104,12 +152,15 @@ BRING_UpdateList(12345);
 array|false BRING_GetList(integer $InstanzID);
 ```
 
-Liefert alle Einträge einer Liste
+Lädt die Liste von Bring! und liefert sie als Array, ohne die Statusvariablen zu ändern. Die Schlüssel `purchase` (Artikel unter `Kaufen`) und `recently` (Artikel unter `Zuletzt verwendet`) enthalten je eine Liste von Artikeln mit `name` und `specification`. Weitere Schlüssel sind `status` und `uuid` der Liste.  
 
 Beispiel:  
 
 ```php
-print_r(BRING_GetList(12345));
+$List = BRING_GetList(12345);
+foreach ($List['purchase'] as $Item) {
+    echo $Item['name'] . ' ' . $Item['specification'] . PHP_EOL;
+}
 ```
 
 -------
@@ -118,8 +169,7 @@ print_r(BRING_GetList(12345));
 boolean BRING_SendNotify(integer $InstanzID, string $NotificationType);
 ```
 
-Sendet eine Bring! Benachrichtigung. Zulässige Werte für `NotificationType` sind:  
-`CHANGED_LIST`, `GOING_SHOPPING`, `SHOPPING_DONE`
+Sendet eine Bring! Benachrichtigung an die Mitglieder der Liste. Zulässige Werte für `NotificationType` sind `CHANGED_LIST` (Liste wurde geändert), `GOING_SHOPPING` (Einkauf beginnt) und `SHOPPING_DONE` (Einkauf erledigt). Andere Werte werden abgelehnt.  
 
 Beispiel:  
 
@@ -133,7 +183,7 @@ BRING_SendNotify(12345, 'SHOPPING_DONE');
 boolean BRING_SendUrgentItemNotify(integer $InstanzID, string $ItemName);
 ```
 
-Sendet eine Bring! Benachrichtigung vom Typ "dringend benötigt", mit dem Artikel aus `ItemName`.  
+Sendet eine Bring! Benachrichtigung vom Typ "dringend benötigt", mit dem Artikel aus `ItemName`. Der Artikelname darf nicht leer sein.  
 
 Beispiel:  
 
@@ -147,7 +197,7 @@ BRING_SendUrgentItemNotify(12345, 'Butter');
 boolean BRING_AddItem(integer $InstanzID, string $ItemName, string $Specification);
 ```
 
-Fügt einen Artikel der Liste hinzu.
+Fügt einen Artikel der Liste unter `Kaufen` hinzu. Ist der Artikel bereits vorhanden, wird die Spezifikation geändert. `ItemName` ist der Name des Artikels und darf nicht leer sein, `Specification` ist eine freie Angabe (z.B. Menge oder Sorte) und darf leer sein. Die Funktion aktualisiert die Statusvariablen nicht, dazu `BRING_UpdateList` aufrufen.  
 
 Beispiel:  
 
@@ -161,7 +211,7 @@ BRING_AddItem(12345, 'Gouda', 'Scheiben');
 boolean BRING_AddToRecentlyItem(integer $InstanzID, string $ItemName, string $Specification);
 ```
 
-Entfernt einen Artikel von der Liste.
+Verschiebt einen Artikel von `Kaufen` nach `Zuletzt verwendet` (Artikel abhaken). Aus der Liste gelöscht wird der Artikel dadurch nicht. Die Parameter entsprechen `BRING_AddItem`.  
 
 Beispiel:  
 
@@ -173,7 +223,7 @@ BRING_AddToRecentlyItem(12345, 'Gouda', 'Scheiben');
 
 ## 8. Aktionen
 
-Keine Aktionen verfügbar.
+**Grundsätzlich können alle bedienbaren Statusvariablen als Ziel einer [`Aktion`](https://www.symcon.de/service/dokumentation/konzepte/automationen/ablaufplaene/aktionen/) mit `Auf Wert schalten` angesteuert werden, so dass hier keine speziellen Aktionen benutzt werden müssen.**
 
 ## 9. Anhang
 
@@ -191,5 +241,5 @@ Die Library ist für die nicht kommerzielle Nutzung kostenlos, Schenkungen als U
 
 ## 10. Lizenz
 
-  IPS-Modul:  
-  [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)  
+IPS-Modul:  
+[Custom NC-SA](../LICENSE)  

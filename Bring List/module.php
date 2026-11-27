@@ -8,13 +8,23 @@ eval('declare(strict_types=1);namespace BringList {?>' . file_get_contents(dirna
 eval('declare(strict_types=1);namespace BringList {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/AttributeArrayHelper.php') . '}');
 eval('declare(strict_types=1);namespace BringList {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/VariableProfileHelper.php') . '}');
 require_once dirname(__DIR__) . '/libs/BringAPI.php';
+require_once dirname(__DIR__) . '/libs/CachePath.php';
+require_once dirname(__DIR__) . '/libs/ItemList.php';
+require_once dirname(__DIR__) . '/libs/VariablePresentation.php';
 
 /**
  * BringList
  *
+ * @project       Bring
+ * @file          module.php
+ * @package       Bring
+ * @author        Michael Tröger <nall4chan@gmail.com>
+ * @copyright     2024-2026 Michael Tröger
+ * @license       Custom Non-Commercial Share-Alike License (see LICENSE)
+ *
+ *
  * @property int $ParentID
  * @property array $UserDefinedItems
- * @property array $ListUsers
  * @property array $List
  * @method void RegisterParent()
  * @method void RegisterAttributeArray(string $name, mixed $Value, int $Size = 0)
@@ -35,6 +45,32 @@ class BringList extends IPSModuleStrict
         \BringList\InstanceStatus::MessageSink as IOMessageSink;
         \BringList\InstanceStatus::RequestAction as IORequestAction;
     }
+
+    /**
+     * Status: Es ist keine Liste ausgewählt.
+     */
+    private const StatusNoList = IS_EBASE + 1;
+
+    /**
+     * Status: Die Anfrage an Bring ist fehlgeschlagen (Liste konnte nicht geladen werden).
+     */
+    private const StatusRequestError = IS_EBASE + 2;
+
+    /**
+     * Maximales Alter des Artikelkatalogs in Sekunden (7 Tage), danach wird er neu geladen.
+     */
+    private const CatalogMaxAge = 604800;
+
+    /**
+     * Flags für JSON, das in ein <script> eingebettet wird (ohne JSON_HEX_QUOT, das würde die Struktur zerstören).
+     */
+    private const JsonScriptFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS;
+
+    /**
+     * Katalog der Artikelnamen (Artikel-ID => Name), gilt nur für den laufenden Aufruf.
+     */
+    private ?array $CatalogCache = null;
+
     /**
      * Create
      *
@@ -46,7 +82,6 @@ class BringList extends IPSModuleStrict
         parent::Create();
         $this->ParentID = 0;
         $this->UserDefinedItems = [];
-        //$this->ListUsers = [];
         $this->List = [
             'purchase'=> [],
             'recently'=> []
@@ -65,9 +100,25 @@ class BringList extends IPSModuleStrict
         $this->RegisterTimer(\Bring\Timer::RefreshList, 0, 'BRING_UpdateList(' . $this->InstanceID . ');');
         $this->RegisterTimer(\Bring\Timer::SendListChangeNotification, 0, 'IPS_RequestAction(' . $this->InstanceID . ',"' . \Bring\Timer::SendListChangeNotification . '",true);');
 
-        $Path = sys_get_temp_dir() . '/SymconBring';
-        if (!is_dir($Path)) {
-            mkdir($Path);
+        self::EnsureCacheDir();
+    }
+
+    /**
+     * Destroy
+     *
+     * Entfernt den gemeinsamen Cache (Icons, Katalog), wenn die letzte Liste gelöscht wird.
+     *
+     * @return void
+     */
+    public function Destroy(): void
+    {
+        //Never delete this line!
+        parent::Destroy();
+        if (count(array_diff(IPS_GetInstanceListByModuleID(\Bring\GUID::List), [$this->InstanceID])) === 0) {
+            foreach (glob(self::CacheDir() . '/*.{png,json}', GLOB_BRACE) ?: [] as $File) {
+                @unlink($File);
+            }
+            @rmdir(self::CacheDir());
         }
     }
 
@@ -81,6 +132,14 @@ class BringList extends IPSModuleStrict
         $this->SetTimerInterval(\Bring\Timer::RefreshList, 0);
         //Never delete this line!
         parent::ApplyChanges();
+        // Buffer immer initialisieren, auch bei inaktivem Parent
+        $this->ParentID = 0;
+        $this->UserDefinedItems = [];
+        $this->List = [
+            'purchase'=> [],
+            'recently'=> []
+        ];
+        self::EnsureCacheDir();
 
         $this->UnregisterProfile('BRING.Reload');
         $this->UnregisterProfile('BRING.Notify');
@@ -88,12 +147,7 @@ class BringList extends IPSModuleStrict
             $this->RegisterVariableString(
                 \Bring\Variable::TextBox,
                 $this->Translate('Purchase'),
-                [
-                    'MULTILINE'    => true,
-                    'PREFIX'       => '',
-                    'PRESENTATION' => VARIABLE_PRESENTATION_VALUE_INPUT,
-                    'SUFFIX'       => '',
-                ],
+                \Bring\VariablePresentation::TextBox(),
                 1
             );
             $this->EnableAction(\Bring\Variable::TextBox);
@@ -105,22 +159,7 @@ class BringList extends IPSModuleStrict
             $this->RegisterVariableInteger(
                 \Bring\Variable::Reload,
                 $this->Translate('Reload List'),
-                [
-                    'PRESENTATION' => VARIABLE_PRESENTATION_ENUMERATION,
-                    'ICON'         => 'arrows-rotate',
-                    'OPTIONS'      => json_encode(
-                        [
-                            [
-                                'Value'       => 0,
-                                'Caption'     => $this->Translate('Reload'),
-                                'ColorActive' => true,
-                                'Color'       => 0xff0000,
-                                'IconActive'  => false,
-                                'IconValue'   => ''
-                            ]
-                        ]
-                    )
-                ],
+                \Bring\VariablePresentation::Reload(fn (string $Text): string => $this->Translate($Text)),
                 2
             );
             $this->EnableAction(\Bring\Variable::Reload);
@@ -132,35 +171,7 @@ class BringList extends IPSModuleStrict
             $this->RegisterVariableString(
                 \Bring\Variable::Notify,
                 $this->Translate('Send Notification'),
-                [
-                    'PRESENTATION' => VARIABLE_PRESENTATION_ENUMERATION,
-                    'ICON'         => 'comment-arrow-up-right',
-                    'OPTIONS'      => json_encode(
-                        [
-                            [
-                                'Value'       => \Bring\Api\NotificationTypes::SHOPPING_DONE,
-                                'Caption'     => $this->Translate('Shopping done'),
-                                'Color'       => 0x00ff00,
-                                'IconActive'  => false,
-                                'IconValue'   => ''
-                            ],
-                            [
-                                'Value'       => \Bring\Api\NotificationTypes::GOING_SHOPPING,
-                                'Caption'     => $this->Translate('Go shopping'),
-                                'Color'       => 0xff0000,
-                                'IconActive'  => false,
-                                'IconValue'   => ''
-                            ],
-                            [
-                                'Value'       => \Bring\Api\NotificationTypes::CHANGED_LIST,
-                                'Caption'     => $this->Translate('List changed'),
-                                'Color'       => 0x0000ff,
-                                'IconActive'  => false,
-                                'IconValue'   => ''
-                            ]
-                        ]
-                    )
-                ],
+                \Bring\VariablePresentation::Notify(fn (string $Text): string => $this->Translate($Text)),
                 3
             );
             $this->EnableAction(\Bring\Variable::Notify);
@@ -172,9 +183,7 @@ class BringList extends IPSModuleStrict
             $this->RegisterVariableString(
                 \Bring\Variable::UrgentItem,
                 $this->Translate('Send Urgent Item Notification'),
-                [
-                    'PRESENTATION' => VARIABLE_PRESENTATION_VALUE_INPUT
-                ],
+                \Bring\VariablePresentation::UrgentItem(),
                 4
             );
             $this->EnableAction(\Bring\Variable::UrgentItem);
@@ -182,7 +191,7 @@ class BringList extends IPSModuleStrict
             $this->UnregisterVariable(\Bring\Variable::UrgentItem);
         }
 
-        $this->SetVisualizationType((int) $this->ReadPropertyBoolean(\Bring\Property::EnableTileDisplay));
+        $this->SetVisualizationType($this->ReadPropertyBoolean(\Bring\Property::EnableTileDisplay) ? $this->GetHtmlVisualizationType() : INSTANCE_VISUALIZATION_TYPE_NONE);
 
         if (IPS_GetKernelRunlevel() != KR_READY) {
             $this->RegisterMessage(0, IPS_KERNELSTARTED);
@@ -191,29 +200,45 @@ class BringList extends IPSModuleStrict
 
         $this->RegisterParent();
 
-        if ($this->HasActiveParent()) {
-            $AllLists = @$this->GetLists();
-            $this->WriteAttributeArray(\Bring\Attribute::AllLists, $AllLists);
-            $Values = [];
-            foreach ($AllLists as $List) {
-                $Values[] = [
-                    'caption'=> $List[\Bring\Attribute::Name],
-                    'value'  => $List[\Bring\Property::ListUuid]
-                ];
-            }
-            $this->UpdateFormField(\Bring\Property::ListUuid, 'options', json_encode($Values));
-            $this->UserDefinedItems = @$this->GetListDetail();
-            $this->List = [
-                'purchase'=> [],
-                'recently'=> []
-            ];
-            if ($this->ReadPropertyString(\Bring\Property::ListUuid)) {
-                @$this->LoadLocal();
-                @$this->UpdateList();
-                $this->SetTimerInterval(\Bring\Timer::RefreshList, $this->ReadPropertyInteger(\Bring\Property::RefreshInterval) * 1000);
-            }
-
+        if (!$this->HasActiveParent()) {
+            $this->SetStatus(IS_INACTIVE);
+            return;
         }
+        // Nach dem ersten fehlgeschlagenen Request keine weiteren Anfragen senden (der Fehler ist bereits gemeldet).
+        $AllLists = $this->GetLists();
+        if ($AllLists === false) {
+            $this->SetStatus(self::StatusRequestError);
+            return;
+        }
+        $this->WriteAttributeArray(\Bring\Attribute::AllLists, $AllLists);
+        $Values = [];
+        foreach ($AllLists as $List) {
+            $Values[] = [
+                'caption'=> $List[\Bring\Attribute::Name],
+                'value'  => $List[\Bring\Property::ListUuid]
+            ];
+        }
+        $this->UpdateFormField(\Bring\Property::ListUuid, 'options', json_encode($Values));
+        $ListUuid = $this->ReadPropertyString(\Bring\Property::ListUuid);
+        if ($ListUuid === '') {
+            $this->SetStatus(self::StatusNoList);
+            return;
+        }
+        if (!\Bring\Api::IsValidUuid($ListUuid)) {
+            echo $this->Translate('Invalid list ID') . PHP_EOL;
+            $this->SetStatus(self::StatusNoList);
+            return;
+        }
+        $ListDetail = $this->GetListDetail();
+        if ($ListDetail === false) {
+            $this->SetStatus(self::StatusRequestError);
+            return;
+        }
+        $this->UserDefinedItems = $ListDetail;
+        $this->SetStatus(IS_ACTIVE);
+        $this->LoadLocal();
+        $this->UpdateList();
+        $this->SetTimerInterval(\Bring\Timer::RefreshList, $this->ReadPropertyInteger(\Bring\Property::RefreshInterval) * 1000);
     }
 
     /**
@@ -250,49 +275,18 @@ class BringList extends IPSModuleStrict
         }
         switch ($Ident) {
             case \Bring\Variable::TextBox:
-                $ListChanged = false;
-                $OldItems = preg_split('/\r\n|\r|\n/', $this->GetValue(\Bring\Variable::TextBox));
-                $NewItems = preg_split('/\r\n|\r|\n/', $Value);
-                $DeleteItems = [];
-                $AddItems = [];
-                foreach (array_diff($OldItems, $NewItems) as $Item) {
-                    $DeleteItems[] = self::DecodeItemString(trim($Item));
+                $Diff = \Bring\ItemList::Diff($this->GetValue(\Bring\Variable::TextBox), (string) $Value);
+                $this->SendDebug('Add', $Diff['add'], 0);
+                $this->SendDebug('Delete', $Diff['delete'], 0);
+                $this->SendDebug('Change', $Diff['change'], 0);
+                // Jede Funktion meldet ihren Fehler selbst per echo, die Schleifen laufen trotzdem weiter.
+                foreach ($Diff['delete'] as $DeleteItem) {
+                    $this->AddToRecentlyItem($DeleteItem['itemId'], $DeleteItem['specification']);
                 }
-                foreach (array_diff($NewItems, $OldItems) as $Item) {
-                    $AddItems[] = self::DecodeItemString(trim($Item));
+                foreach (array_merge($Diff['add'], $Diff['change']) as $AddItem) {
+                    $this->AddItem($AddItem['itemId'], $AddItem['specification']);
                 }
-                $Add = array_diff_key($AddItems, array_intersect(array_column($AddItems, 'itemId'), array_column($DeleteItems, 'itemId')));
-                $Delete = array_diff_key($DeleteItems, array_intersect(array_column($DeleteItems, 'itemId'), array_column($AddItems, 'itemId')));
-                $Change = array_intersect_key($AddItems, array_intersect(array_column($AddItems, 'itemId'), array_column($DeleteItems, 'itemId')));
-                $this->SendDebug('Add', $Add, 0);
-                $this->SendDebug('Delete', $Delete, 0);
-                $this->SendDebug('Change', $Change, 0);
-                foreach ($Delete as $DeleteItem) {
-                    //$DeleteItem['operation'] = \Bring\Api\BringItemOperation::COMPLETE;
-                    if (!$this->AddToRecentlyItem($DeleteItem['itemId'], $DeleteItem['specification'])) {
-                        set_error_handler([$this, 'ModulErrorHandler']);
-                        trigger_error($this->Translate('Error on change the list'), E_USER_WARNING);
-                        restore_error_handler();
-                    }
-                    $ListChanged = true;
-                }
-                foreach ($Add as $AddItem) {
-                    //$AddItem['operation'] = \Bring\Api\BringItemOperation::ADD;
-                    if (!$this->AddItem($AddItem['itemId'], $AddItem['specification'])) {
-                        set_error_handler([$this, 'ModulErrorHandler']);
-                        trigger_error($this->Translate('Error on change the list'), E_USER_WARNING);
-                        restore_error_handler();
-                    }
-                    $ListChanged = true;
-                }
-                foreach ($Change as $ChangeItem) {
-                    if (!$this->AddItem($ChangeItem['itemId'], $ChangeItem['specification'])) {
-                        set_error_handler([$this, 'ModulErrorHandler']);
-                        trigger_error($this->Translate('Error on change the list'), E_USER_WARNING);
-                        restore_error_handler();
-                    }
-                    $ListChanged = true;
-                }
+                $ListChanged = count($Diff['add']) + count($Diff['delete']) + count($Diff['change']) > 0;
                 if ($ListChanged) {
                     $this->UpdateList();
                     $this->SetTimerInterval(\Bring\Timer::SendListChangeNotification, $this->ReadPropertyInteger(\Bring\Property::AutomaticallySendNotification) * 1000);
@@ -311,7 +305,11 @@ class BringList extends IPSModuleStrict
                 $this->SetTimerInterval(\Bring\Timer::SendListChangeNotification, 0);
                 $this->SendNotify(\Bring\Api\NotificationTypes::CHANGED_LIST);
                 break;
-            case 'purchased':
+            case \Bring\TileAction::ReloadList:
+                // Neu laden aus der Kachel; UpdateList schickt die Artikel per UpdateVisualizationValue, Fehler meldet sie selbst
+                $this->UpdateList();
+                break;
+            case \Bring\TileAction::Purchased:
                 $removeItem = json_decode($Value, true);
                 $Items = $this->List;
                 $Messages = [];
@@ -329,14 +327,12 @@ class BringList extends IPSModuleStrict
                         return;
                     }
                 }
-                set_error_handler([$this, 'ModulErrorHandler']);
-                trigger_error($this->Translate('Error on change the list'), E_USER_WARNING);
-                restore_error_handler();
+                echo $this->Translate('Error on change the list') . PHP_EOL;
                 break;
-            case 'addItem':
+            case \Bring\TileAction::AddItem:
                 $this->SendDebug('Action: ' . $Ident, $Value, 0);
                 $addItem = json_decode($Value, true);
-                $addItem['name'] = ucfirst($addItem['name']);
+                $addItem['name'] = \Bring\ItemList::UpperFirst($addItem['name']);
                 $Items = $this->List;
                 $Messages = [];
                 $FoundIndex = false;
@@ -350,8 +346,8 @@ class BringList extends IPSModuleStrict
                         }
                     }
 
-                    if ($FoundIndex) {
-                        unset($Items['recently'][$Index]);
+                    if ($FoundIndex !== false) {
+                        unset($Items['recently'][$FoundIndex]);
                     } else {
                         $this->SendDebug('GetIcon: ' . $Ident, $addItem['name'], 0);
                         $Icon = $this->GetIcon($addItem['name']);
@@ -365,11 +361,8 @@ class BringList extends IPSModuleStrict
                     $this->SetTimerInterval(\Bring\Timer::SendListChangeNotification, $this->ReadPropertyInteger(\Bring\Property::AutomaticallySendNotification) * 1000);
                     return;
                 }
-                set_error_handler([$this, 'ModulErrorHandler']);
-                trigger_error($this->Translate('Error on change the list'), E_USER_WARNING);
-                restore_error_handler();
                 break;
-            case 'editSpecification':
+            case \Bring\TileAction::EditSpecification:
                 $this->SendDebug('Action: ' . $Ident, $Value, 0);
                 $editItem = json_decode($Value, true);
                 $this->SendDebug('editItem', $editItem, 0);
@@ -385,9 +378,7 @@ class BringList extends IPSModuleStrict
                         return;
                     }
                 }
-                set_error_handler([$this, 'ModulErrorHandler']);
-                trigger_error($this->Translate('Error on change the list'), E_USER_WARNING);
-                restore_error_handler();
+                echo $this->Translate('Error on change the list') . PHP_EOL;
                 break;
             default:
                 $this->SendDebug('Action: ' . $Ident, $Value, 0);
@@ -395,6 +386,12 @@ class BringList extends IPSModuleStrict
         }
     }
 
+    /**
+     * GetVisualizationTile
+     * Interne Funktion des SDK. Liefert das HTML der Kachel mit den aktuellen Artikeln, Bildern und dem Artikelkatalog.
+     *
+     * @return string
+     */
     public function GetVisualizationTile(): string
     {
         $Messages = [];
@@ -412,25 +409,22 @@ class BringList extends IPSModuleStrict
         $module = file_get_contents(__DIR__ . '/module.html');
 
         // Add article database
-        $ListLocale = $this->ReadAttributeString(\Bring\Attribute::ListLocale);
         $LocalCatalog = [];
-        if ($ListLocale) {
-            $Path = sys_get_temp_dir() . '/SymconBring';
-            $Filename = 'article.' . $ListLocale . '.json';
-            $File = $Path . '/' . $Filename;
-            if (file_exists($File)) {
-                $LocalCatalog = json_decode(file_get_contents($File), true);
-            }
+        $File = self::CatalogFile($this->ReadAttributeString(\Bring\Attribute::ListLocale));
+        if (($File !== '') && file_exists($File)) {
+            $LocalCatalog = $this->ReadCatalog($File);
         }
         $UserDefinedItems = $this->UserDefinedItems;
         if (count($UserDefinedItems)) {
             $UserDefinedItemIdColumn = array_column($UserDefinedItems, 'itemId');
             $LocalCatalog = array_merge($LocalCatalog, array_combine($UserDefinedItemIdColumn, $UserDefinedItemIdColumn));
         }
-        $module = str_replace('const localArticles = {}', 'const localArticles = ' . json_encode($LocalCatalog), $module);
+        // Artikelnamen können von anderen Nutzern einer geteilten Liste stammen: JSON für den Einsatz in <script> absichern.
+        $module = str_replace('const localArticles = {}', 'const localArticles = ' . json_encode($LocalCatalog, self::JsonScriptFlags), $module);
 
-        // Inject current values using the message handling function
-        $all = $module . '<script>' . 'handleMessage(\'' . json_encode($Messages) . '\');' . '</script>';
+        // Inject current values using the message handling function.
+        // Das Nachrichten-JSON wird als JS-String-Literal eingebettet (doppelt kodiert), damit kein Artikelname das Literal oder das Script-Tag verlassen kann.
+        $all = $module . '<script>' . 'handleMessage(' . json_encode(json_encode($Messages), self::JsonScriptFlags) . ');' . '</script>';
         $this->SendDebug('TileSize Bytes', strlen($all), 0);
         return $all;
     }
@@ -446,13 +440,26 @@ class BringList extends IPSModuleStrict
         if (!$Result) {
             return false;
         }
+        $Result['purchase'] ??= [];
+        $Result['recently'] ??= [];
+        $OldList = $this->List;
         $this->List = $Result;
         $this->SendDebug('LIST', $Result, 0);
+
+        // Den Artikelkatalog regelmäßig erneuern (nicht bei jeder Aktualisierung).
+        $CatalogFile = self::CatalogFile($this->ReadAttributeString(\Bring\Attribute::ListLocale));
+        if (($CatalogFile === '') || !file_exists($CatalogFile) || ((time() - (int) filemtime($CatalogFile)) > self::CatalogMaxAge)) {
+            $this->LoadLocal();
+        }
 
         $this->UpdateTextboxVariable();
 
         if ($this->ReadPropertyBoolean(\Bring\Property::EnableTileDisplay)) {
             $Messages = [];
+            // Artikel, die in der Bring-App gelöscht wurden, aus der Kachel entfernen.
+            foreach (\Bring\ItemList::RemovedNames($OldList, $Result) as $Name) {
+                $Messages[] = ['ident' => 'remove', 'item' => ['name' => $Name]];
+            }
             foreach ($Result['purchase'] as $Item) {
                 $this->AddVisuUpdateMessage($Messages, 'purchase', $Item, $this->GetIcon($Item['name']));
             }
@@ -476,11 +483,7 @@ class BringList extends IPSModuleStrict
     public function GetList(): array|false
     {
         $JSON = \Bring\Api::GetList($this->ReadPropertyString(\Bring\Property::ListUuid));
-        $Result = $this->SendDataToParent($JSON);
-        if (!$Result) {
-            return false;
-        }
-        $Result = unserialize($Result);
+        $Result = $this->SendToIO($JSON);
         if ($Result === false) {
             return false;
         }
@@ -497,20 +500,20 @@ class BringList extends IPSModuleStrict
     public function SendNotify(string $NotificationType): bool
     {
         $this->SendDebug(__FUNCTION__, '', 0);
+        if (!in_array($NotificationType, [\Bring\Api\NotificationTypes::CHANGED_LIST, \Bring\Api\NotificationTypes::GOING_SHOPPING, \Bring\Api\NotificationTypes::SHOPPING_DONE], true)) {
+            echo $this->Translate('Invalid notification type') . PHP_EOL;
+            return false;
+        }
         $JSON = \Bring\Api::SendNotification(
             $this->ReadPropertyString(\Bring\Property::ListUuid),
             $NotificationType
         );
-        $Result = $this->SendDataToParent($JSON);
-        if (!$Result) {
-            return false;
-        }
-        $Result = unserialize($Result);
+        $Result = $this->SendToIO($JSON);
         if ($Result === false) {
             return false;
         }
         $this->SendDebug(__FUNCTION__, $Result, 0);
-        return $Result;
+        return true;
     }
 
     /**
@@ -522,21 +525,21 @@ class BringList extends IPSModuleStrict
     public function SendUrgentItemNotify(string $ItemName): bool
     {
         $this->SendDebug(__FUNCTION__, '', 0);
+        if (trim($ItemName) === '') {
+            echo $this->Translate('Item name must not be empty') . PHP_EOL;
+            return false;
+        }
         $JSON = \Bring\Api::SendNotification(
             $this->ReadPropertyString(\Bring\Property::ListUuid),
             \Bring\Api\NotificationTypes::URGENT_MESSAGE,
             $ItemName
         );
-        $Result = $this->SendDataToParent($JSON);
-        if (!$Result) {
-            return false;
-        }
-        $Result = unserialize($Result);
+        $Result = $this->SendToIO($JSON);
         if ($Result === false) {
             return false;
         }
         $this->SendDebug(__FUNCTION__, $Result, 0);
-        return $Result;
+        return true;
     }
 
     /**
@@ -549,16 +552,16 @@ class BringList extends IPSModuleStrict
     public function AddItem(string $ItemName, string $Specification): bool
     {
         $this->SendDebug(__FUNCTION__, $ItemName, 0);
+        if (trim($ItemName) === '') {
+            echo $this->Translate('Item name must not be empty') . PHP_EOL;
+            return false;
+        }
         $JSON = \Bring\Api::AddItem(
             $this->ReadPropertyString(\Bring\Property::ListUuid),
             $ItemName,
             $Specification
         );
-        $Result = $this->SendDataToParent($JSON);
-        if (!$Result) {
-            return false;
-        }
-        $Result = unserialize($Result);
+        $Result = $this->SendToIO($JSON);
         if ($Result === false) {
             return false;
         }
@@ -576,48 +579,22 @@ class BringList extends IPSModuleStrict
     public function AddToRecentlyItem(string $ItemName, string $Specification): bool
     {
         $this->SendDebug(__FUNCTION__, $ItemName, 0);
+        if (trim($ItemName) === '') {
+            echo $this->Translate('Item name must not be empty') . PHP_EOL;
+            return false;
+        }
         $JSON = \Bring\Api::AddToRecentlyItem(
             $this->ReadPropertyString(\Bring\Property::ListUuid),
             $ItemName,
             $Specification
         );
-        $Result = $this->SendDataToParent($JSON);
-        if (!$Result) {
-            return false;
-        }
-        $Result = unserialize($Result);
+        $Result = $this->SendToIO($JSON);
         if ($Result === false) {
             return false;
         }
         $this->SendDebug(__FUNCTION__, $Result, 0);
         return true;
     }
-
-    /**
-     * RemoveItem
-     *
-     * @param  string $ItemName
-     * @return bool
-     */
-    /*
-    public function RemoveItem(string $ItemName): bool
-    {
-        $JSON = \Bring\Api::RemoveItem(
-            $this->ReadPropertyString(\Bring\Property::ListUuid),
-            $ItemName
-        );
-        $Result = $this->SendDataToParent($JSON);
-        if (!$Result) {
-            return false;
-        }
-        $Result = unserialize($Result);
-        if ($Result === false) {
-            return false;
-        }
-        $this->SendDebug(__FUNCTION__, $Result, 0);
-        return true;
-    }
-     */
 
     /**
      * GetConfigurationForm
@@ -639,8 +616,6 @@ class BringList extends IPSModuleStrict
             ];
         }
         $Form['elements'][0]['items'][0]['options'] = $Values;
-        $this->SendDebug('FORM', json_encode($Form), 0);
-        $this->SendDebug('FORM', json_last_error_msg(), 0);
         return json_encode($Form);
     }
 
@@ -670,129 +645,77 @@ class BringList extends IPSModuleStrict
     }
 
     /**
-     * ModulErrorHandler
+     * GetHtmlVisualizationType
      *
-     * @param  int $errno
-     * @param  string $errstr
-     * @return true
+     * Liefert den Visualisierungstyp der eigenen HTML-Kachel.
+     * Ab Symcon 9.1 zeigt INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN (2) die HTML-Kachel auch im Vollbild,
+     * vorher gibt es nur INSTANCE_VISUALIZATION_TYPE_HTML (1).
+     * Die Konstante gibt es erst ab 9.1 und sie ist zugleich die Erkennung der Version. Sie darf deshalb
+     * nicht selbst per define() angelegt werden: Das wirkt global im PHP-Worker und würde vor 9.1 die
+     * Erkennung dieses und anderer Module verfälschen. Zugriff per constant(), da sie vor 9.1 fehlt.
+     *
+     * @return int
      */
-    protected function ModulErrorHandler(int $errno, string $errstr): bool
+    private function GetHtmlVisualizationType(): int
     {
-        echo $errstr . PHP_EOL;
-        return true;
+        return defined('INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN')
+            ? (int) constant('INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN')
+            : INSTANCE_VISUALIZATION_TYPE_HTML;
     }
+
     /**
-     * DecodeItemString
+     * SendToIO
      *
-     * @param  string $Line
-     * @return array
+     * Sendet eine Anfrage an die Bring Account Instanz und gibt die dekodierte Antwort zurück.
+     * Im Fehlerfall wird die Meldung per echo an den Aufrufer gemeldet und false zurückgegeben.
+     *
+     * @param  string $JSON
+     * @return mixed
      */
-    protected static function DecodeItemString(string $Line): array
+    private function SendToIO(string $JSON): mixed
     {
-        preg_match_all("/(?J)((?<ItemName>.*)\((?<ItemDesc>.*)\))|(?<ItemName>.*)/", $Line, $Result, PREG_SET_ORDER);
-        $Item['itemId'] = trim($Result[0]['ItemName']);
-        $Item['specification'] = trim($Result[0]['ItemDesc']);
-        return $Item;
+        $Result = $this->SendDataToParent($JSON);
+        if (!is_string($Result)) {
+            // Die SDK-Signatur verspricht einen String, bei einem Fehler im Account liefert Symcon aber false.
+            // Der Account hat den Fehler bereits an den Aufrufer gemeldet.
+            return false;
+        }
+        if ($Result === '') {
+            echo $this->Translate('Request to Bring failed') . PHP_EOL;
+            return false;
+        }
+        // Auch serialize(false) vom Account bedeutet: Fehler ist bereits gemeldet.
+        return unserialize($Result, ['allowed_classes' => false]);
     }
 
     /**
      * GetLists
      *
-     * @return array
+     * @return array|false Listen des Benutzers, false bei einem Fehler (der Fehler ist bereits gemeldet)
      */
-    private function GetLists(): array
+    private function GetLists(): array|false
     {
-        $Result = $this->SendDataToParent(\Bring\Api::GetLists());
-        if (!$Result) {
-            return [];
-        }
-        $Result = unserialize($Result);
-        if ($Result === false) {
-            return [];
+        $Result = $this->SendToIO(\Bring\Api::GetLists());
+        if (!is_array($Result)) {
+            return false;
         }
         $this->SendDebug(__FUNCTION__, $Result, 0);
-        return $Result['lists'];
+        return $Result['lists'] ?? [];
     }
-
-    /**
-     * GetTheme
-     *
-     * @return string
-     */
-    /*
-    public function GetTheme(): string
-    {
-        $Lists = $this->ReadAttributeArray(\Bring\Attribute::AllLists);
-        if (!count($Lists)) {
-            return '';
-        }
-        $Themes = array_column($Lists, 'theme', \Bring\Property::ListUuid);
-        $this->SendDebug(__FUNCTION__, $Themes, 0);
-        return $Themes[$this->ReadPropertyString(\Bring\Property::ListUuid)] ?? '';
-    }
-     */
-
-    /**
-     * GetAllUsersFromList
-     *
-     * @return array
-     */
-    /*
-    public function GetAllUsersFromList(): array
-    {
-        $Result = $this->SendDataToParent(\Bring\Api::GetAllUsersFromList($this->ReadPropertyString(\Bring\Property::ListUuid)));
-        if (!$Result) {
-            return [];
-        }
-        $Result = unserialize($Result);
-        if ($Result === false) {
-            return [];
-        }
-        $this->SendDebug(__FUNCTION__, $Result, 0);
-        return $Result['users'];
-    }
-     */
 
     /**
      * GetListDetail
      *
-     * @return array
+     * @return array|false Details der Liste, false bei einem Fehler (der Fehler ist bereits gemeldet)
      */
-    private function GetListDetail(): array
+    private function GetListDetail(): array|false
     {
         $JSON = \Bring\Api::GetListDetail($this->ReadPropertyString(\Bring\Property::ListUuid));
-        $Result = $this->SendDataToParent($JSON);
-        if (!$Result) {
-            return [];
-        }
-        $Result = unserialize($Result);
-        if ($Result === false) {
-            return [];
-        }
-        $this->SendDebug(__FUNCTION__, $Result, 0);
-        return $Result;
-    }
-
-    /**
-     * ChangeMultipleItems
-     *
-     * @param  array $Items
-     * @return bool
-     */
-    private function ChangeMultipleItems(array $Items): bool
-    {
-        $this->SendDebug(__FUNCTION__, $Items, 0);
-        $JSON = \Bring\Api::ChangeMultipleItems($this->ReadPropertyString(\Bring\Property::ListUuid), $Items);
-        $this->SendDebug(__FUNCTION__, $JSON, 0);
-        $Result = $this->SendDataToParent($JSON);
-        $this->SendDebug(__FUNCTION__, $Result, 0);
-        if (!$Result) {
+        $Result = $this->SendToIO($JSON);
+        if (!is_array($Result)) {
             return false;
         }
-        $Result = unserialize($Result);
-        if ($Result === false) {
-            return false;
-        }
+        $this->SendDebug(__FUNCTION__, $Result, 0);
         return $Result;
     }
 
@@ -849,45 +772,71 @@ class BringList extends IPSModuleStrict
     /**
      * LoadLocal
      *
+     * Lädt den Artikelkatalog in der Sprache der Liste, wenn er fehlt, die Sprache gewechselt hat oder älter als CatalogMaxAge ist.
+     *
      * @return void
      */
     private function LoadLocal(): void
     {
-        $JSON = \Bring\Api::GetUserSettings();
-        $Result = $this->SendDataToParent($JSON);
-        if (!$Result) {
-            return;
-        }
-        $Result = unserialize($Result);
-        if ($Result === false) {
+        $Result = $this->SendToIO(\Bring\Api::GetUserSettings());
+        if (!is_array($Result)) {
             return;
         }
         $this->SendDebug(__FUNCTION__, $Result, 0);
         $List = $this->ReadPropertyString(\Bring\Property::ListUuid);
-        foreach ($Result['userlistsettings'] as $ListSetting) {
-            if ($List == $ListSetting[\Bring\Property::ListUuid]) {
-                $UserSetting = $ListSetting['usersettings'];
-                $this->SendDebug(__FUNCTION__ . ' UserSetting', $UserSetting, 0);
-
-                $ListLocale = array_column($UserSetting, 'value', 'key')['listArticleLanguage'];
-                $this->SendDebug(__FUNCTION__ . ' ListLocal', $ListLocale, 0);
-                $Path = sys_get_temp_dir() . '/SymconBring';
-                $Filename = 'article.' . $ListLocale . '.json';
-                $File = $Path . '/' . $Filename;
-                if (($this->ReadAttributeString(\Bring\Attribute::ListLocale) != $ListLocale) || !file_exists($File)) {
-                    $Url = sprintf(\Bring\Api::BringLocalesURL, $ListLocale);
-                    $this->SendDebug(__FUNCTION__ . ' Url', $Url, 0);
-                    $Catalog = @Sys_GetURLContentEx($Url, ['Timeout' => 5000]);
-                    if (!$Catalog) {
-                        return;
-                    }
-                    $this->SendDebug(__FUNCTION__, $Catalog, 0);
-                    file_put_contents($File, $Catalog);
-                    $this->WriteAttributeString(\Bring\Attribute::ListLocale, $ListLocale);
-                    return;
-                }
+        foreach (($Result['userlistsettings'] ?? []) as $ListSetting) {
+            if (($ListSetting[\Bring\Property::ListUuid] ?? '') != $List) {
+                continue;
             }
+            $UserSetting = $ListSetting['usersettings'] ?? [];
+            $this->SendDebug(__FUNCTION__ . ' UserSetting', $UserSetting, 0);
+            $ListLocale = array_column($UserSetting, 'value', 'key')['listArticleLanguage'] ?? '';
+            $this->SendDebug(__FUNCTION__ . ' ListLocal', $ListLocale, 0);
+            // Die Sprache stammt aus der API-Antwort und wird Dateiname und URL: nur gültige Sprachcodes zulassen.
+            $File = self::CatalogFile((string) $ListLocale);
+            if ($File === '') {
+                $this->SendDebug(__FUNCTION__, 'Invalid list locale', 0);
+                return;
+            }
+            $Outdated = ($this->ReadAttributeString(\Bring\Attribute::ListLocale) != $ListLocale)
+                || !file_exists($File)
+                || ((time() - (int) filemtime($File)) > self::CatalogMaxAge);
+            if (!$Outdated) {
+                return;
+            }
+            $Url = sprintf(\Bring\Api::BringLocalesURL, $ListLocale);
+            $this->SendDebug(__FUNCTION__ . ' Url', $Url, 0);
+            $Catalog = @Sys_GetURLContentEx($Url, ['Timeout' => 5000]);
+            if (!$Catalog || !is_array(json_decode($Catalog, true))) {
+                // Der bisherige Katalog (falls vorhanden) bleibt erhalten.
+                $this->SendDebug(__FUNCTION__, 'Catalog download failed', 0);
+                return;
+            }
+            $this->SendDebug(__FUNCTION__, strlen($Catalog) . ' bytes', 0);
+            if (!is_dir(dirname($File))) {
+                @mkdir(dirname($File), 0777, true);
+            }
+            file_put_contents($File, $Catalog);
+            $this->CatalogCache = null;
+            $this->WriteAttributeString(\Bring\Attribute::ListLocale, (string) $ListLocale);
+            return;
         }
+    }
+
+    /**
+     * ReadCatalog
+     *
+     * Liest den Artikelkatalog. Die Datei wird je Aufruf nur einmal gelesen (nicht für jeden Artikel).
+     *
+     * @param  string $File
+     * @return array
+     */
+    private function ReadCatalog(string $File): array
+    {
+        if ($this->CatalogCache === null) {
+            $this->CatalogCache = json_decode((string) file_get_contents($File), true) ?? [];
+        }
+        return $this->CatalogCache;
     }
 
     /**
@@ -898,24 +847,75 @@ class BringList extends IPSModuleStrict
      */
     private function TranslateItemNameFromUserLocal(string $Name, bool &$Found = false): string
     {
-        $ListLocale = $this->ReadAttributeString(\Bring\Attribute::ListLocale);
-        if (!$ListLocale) {
+        $File = self::CatalogFile($this->ReadAttributeString(\Bring\Attribute::ListLocale));
+        if (($File === '') || !file_exists($File)) {
             return $Name;
         }
-
-        $Path = sys_get_temp_dir() . '/SymconBring';
-        $Filename = 'article.' . $ListLocale . '.json';
-        $File = $Path . '/' . $Filename;
-        if (!file_exists($File)) {
-            return $Name;
-        }
-        $LocalCatalog = json_decode(file_get_contents($File), true);
-        $Index = array_search($Name, $LocalCatalog);
+        $Index = array_search($Name, $this->ReadCatalog($File));
         if ($Index === false) {
             return $Name;
         }
         $Found = true;
         return $Index;
+    }
+
+    /**
+     * CacheDir
+     *
+     * @return string
+     */
+    private static function CacheDir(): string
+    {
+        return sys_get_temp_dir() . '/SymconBring';
+    }
+
+    /**
+     * EnsureCacheDir
+     *
+     * Legt den Cache-Ordner an (auch wenn mehrere Instanzen gleichzeitig starten).
+     * Ohne Cache-Ordner arbeitet die Instanz weiter, nur Icons und Katalog werden dann nicht zwischengespeichert.
+     *
+     * @return void
+     */
+    private static function EnsureCacheDir(): void
+    {
+        $Path = self::CacheDir();
+        if (!is_dir($Path)) {
+            @mkdir($Path, 0777, true);
+        }
+    }
+
+    /**
+     * CatalogFile
+     *
+     * Pfad der Katalogdatei zur Sprache oder ein leerer String bei ungültigem Sprachcode.
+     *
+     * @param  string $ListLocale
+     * @return string
+     */
+    private static function CatalogFile(string $ListLocale): string
+    {
+        return \Bring\CachePath::CatalogFile(self::CacheDir(), $ListLocale);
+    }
+
+    /**
+     * ReadCachedIcon
+     *
+     * Liest ein Icon aus dem Cache. Leere oder beschädigte Dateien (z.B. nach einem Netzwerkfehler) zählen als nicht vorhanden.
+     *
+     * @param  string $File
+     * @return string Data-URI oder leerer String
+     */
+    private static function ReadCachedIcon(string $File): string
+    {
+        if (!file_exists($File)) {
+            return '';
+        }
+        $Data = (string) file_get_contents($File);
+        if (!\Bring\CachePath::IsPng($Data)) {
+            return '';
+        }
+        return 'data:image/png;base64,' . base64_encode($Data);
     }
 
     /**
@@ -930,30 +930,38 @@ class BringList extends IPSModuleStrict
         $UserDefinedItemIdColumn = array_column($UserDefinedItems, 'itemId');
         $Index = array_search($Name, $UserDefinedItemIdColumn);
         if ($Index === false) {
+            // Index wird hier zum Flag: true, wenn der Artikel im Katalog gefunden wurde.
             $Name = mb_strtolower($this->TranslateItemNameFromUserLocal($Name, $Index));
         } else {
             $Name = mb_strtolower($UserDefinedItems[$Index]['userIconItemId']);
         }
         $this->SendDebug(__FUNCTION__ . ' Name', $Name, 0);
         $this->SendDebug(__FUNCTION__, $Index, 0);
-        $Path = sys_get_temp_dir() . '/SymconBring';
-        $Filename = self::convertIconName($Name);
-        $File = $Path . '/' . $Filename . '.png';
-        if (file_exists($File)) {
-            return 'data:image/png;base64,' . base64_encode(file_get_contents($File));
+        $Path = self::CacheDir();
+        $IconName = self::convertIconName($Name);
+        $File = \Bring\CachePath::IconFile($Path, $IconName);
+        $Cached = self::ReadCachedIcon($File);
+        if ($Cached !== '') {
+            return $Cached;
         }
         $Icon = '';
-        if ($Index) {
-            $Icon = $this->LoadImage('items/' . $Filename);
+        if ($Index !== false) {
+            $Icon = $this->LoadImage('items/' . \Bring\CachePath::UrlSegment($IconName));
         }
-        if (!$Icon) {
-            $Filename = self::convertIconName(mb_substr($Name, 0, 1));
-            $this->SendDebug(__FUNCTION__, $Filename, 0);
-            $File = $Path . '/' . $Filename . '.png';
-            if (file_exists($File)) {
-                return 'data:image/png;base64,' . base64_encode(file_get_contents($File));
+        if ($Icon === '') {
+            // Kein eigenes Icon: Icon des Anfangsbuchstabens verwenden.
+            $IconName = self::convertIconName(mb_substr($Name, 0, 1));
+            $this->SendDebug(__FUNCTION__, $IconName, 0);
+            $File = \Bring\CachePath::IconFile($Path, $IconName);
+            $Cached = self::ReadCachedIcon($File);
+            if ($Cached !== '') {
+                return $Cached;
             }
-            $Icon = $this->LoadImage('items/' . $Filename);
+            $Icon = $this->LoadImage('items/' . \Bring\CachePath::UrlSegment($IconName));
+        }
+        if ($Icon === '') {
+            // Fehlgeschlagene Downloads nicht zwischenspeichern.
+            return '';
         }
         file_put_contents($File, $Icon);
         return 'data:image/png;base64,' . base64_encode($Icon);
@@ -962,38 +970,34 @@ class BringList extends IPSModuleStrict
     /**
      * LoadImage
      *
-     * @param  string $Uri
+     * Lädt ein Icon von Bring. Gibt nur gültige PNG-Daten zurück, sonst einen leeren String.
+     *
+     * @param  string $Uri bereits URL-kodiert
      * @return string
      */
     private function LoadImage(string $Uri): string
     {
+        $Url = \Bring\Api::BringImagesURL . $Uri . '.png';
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
-        curl_setopt($ch, CURLOPT_URL, \Bring\Api::BringImagesURL . $Uri . '.png');
+        curl_setopt($ch, CURLOPT_URL, $Url);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        //curl_setopt($ch, CURLOPT_HEADER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT_MS, 5000);
-        /** @var array $_IPS */
-        $this->SendDebug('RequestURL:' . $_IPS['THREAD'], \Bring\Api::BringImagesURL . $Uri . '.png', 0);
-        $response = curl_exec($ch);
         curl_setopt($ch, CURLOPT_HTTPHEADER, \Bring\Api::GetWebHeader());
         curl_setopt($ch, CURLOPT_ENCODING, 'gzip,deflate');
-        curl_setopt($ch, CURLINFO_HEADER_OUT, true);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT_MS, 3000);
+        curl_setopt($ch, CURLOPT_TIMEOUT_MS, 5000);
+        /** @var array $_IPS */
+        $this->SendDebug('RequestURL:' . $_IPS['THREAD'], $Url, 0);
         $response = curl_exec($ch);
         $HttpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        if ($HttpCode != 0) {
-            $this->SendDebug('Request Headers:' . $_IPS['THREAD'], curl_getinfo($ch)['request_header'], 0);
-        }
         $curl_errno = curl_errno($ch);
-        curl_close($ch);
         $this->SendDebug('HttpCode:' . $_IPS['THREAD'], $HttpCode, 0);
         $this->SendDebug('curl_errno:' . $_IPS['THREAD'], $curl_errno, 0);
-        if ($response) {
-            if (strpos($response, '<!') === 0) {
-                $response = '';
-            }
+        if (!is_string($response) || ($HttpCode != 200) || !\Bring\CachePath::IsPng($response)) {
+            $this->SendDebug('Result:' . $_IPS['THREAD'], 'No valid PNG', 0);
+            return '';
         }
-        $this->SendDebug('Result:' . $_IPS['THREAD'], $response, 0);
-        return $response ? $response : '';
+        $this->SendDebug('Result:' . $_IPS['THREAD'], strlen($response) . ' bytes', 0);
+        return $response;
     }
 }

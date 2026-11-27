@@ -45,12 +45,55 @@
         }
 
         .bring-list-search-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
             padding-bottom: 10px;
             padding-left: 16px;
             padding-right: 16px;
         }
 
+        .bring-list-reload {
+            flex: 0 0 auto;
+            width: 38px;
+            height: 38px;
+            padding: 8px;
+            border: 1px solid;
+            border-radius: 50%;
+            background: transparent;
+            color: inherit;
+            cursor: pointer;
+        }
+
+        .bring-list-reload:hover {
+            border-color: #4faba2;
+            color: #4faba2;
+        }
+
+        .bring-list-reload svg {
+            display: block;
+            width: 100%;
+            height: 100%;
+            fill: currentColor;
+        }
+
+        .bring-list-reload.spinning {
+            cursor: default;
+        }
+
+        .bring-list-reload.spinning svg {
+            animation: bring-list-spin 1s linear infinite;
+        }
+
+        @keyframes bring-list-spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
         .bring-list-search-bar-input {
+            flex: 1 1 auto;
+            min-width: 0;
             width: 100%;
             border: 1px solid;
             border-radius: 4px;
@@ -219,21 +262,58 @@
     <script>
         const localArticles = {}
 
+        // Artikel werden über dataset.name gefunden (nicht über die DOM-ID, damit Artikelnamen nicht mit festen IDs kollidieren).
+        function findItem(name) {
+            for (const item of document.querySelectorAll('bring-list-item')) {
+                if (item.dataset.name === name) {
+                    return item;
+                }
+            }
+            return null;
+        }
+
+        // Neu laden: Der Kringel dreht sich, bis neue Daten kommen (oder spätestens 15 s, falls die Anfrage scheitert).
+        let reloadTimer;
+        function stopReload() {
+            clearTimeout(reloadTimer);
+            const button = document.getElementById('reload');
+            if (button) {
+                button.classList.remove('spinning');
+            }
+        }
+
+        function reloadList() {
+            const button = document.getElementById('reload');
+            if (button.classList.contains('spinning') || (typeof requestAction !== 'function')) {
+                return;
+            }
+            button.classList.add('spinning');
+            reloadTimer = setTimeout(stopReload, 15000);
+            requestAction('reloadList', true);
+        }
+
         function handleMessage(message) {
+            stopReload();
             const decodedData = JSON.parse(message);
             for (const data of decodedData) {
                 const ident = data.ident.toLowerCase();
                 const element = document.getElementById(ident)
                 switch (ident) {
+                    case 'remove':
+                        const removeItem = findItem(data.item.name);
+                        if (removeItem) {
+                            removeItem.remove();
+                        }
+                        break;
                     case 'purchase':
                     case 'recently':
-                        const item = document.getElementById(data.item.name);
+                        const item = findItem(data.item.name);
                         if (item) {
                             element.append(item);
                         } else {
                             const templ = document.querySelector("#bring-list-item-template")
                             let clone = templ.content.cloneNode(true);
-                            clone.querySelector("bring-list-item").id = data.item.name;
+                            clone.querySelector("bring-list-item").dataset.name = data.item.name;
                             clone.querySelector(".bring-list-item-image").src = data.item.icon;
                             clone.querySelector(".bring-list-item-name").textContent = data.item.name;
                             clone.querySelector(".bring-list-item-specification-textbox").value = data.item.specification;
@@ -249,21 +329,22 @@
             }
         }
 
-        function noBringClick() {
+        function noBringClick(event) {
             event.stopPropagation();
         }
 
         function editBringSpecification(event) {
             if (event.key === 'Enter') {
                 const element = event.currentTarget;
+                const itemElement = element.closest('bring-list-item');
                 const data = {
-                    'name': element.parentNode.parentNode.parentNode.id,
+                    'name': itemElement.dataset.name,
                     'specification': element.value
                 }
-                if (element.parentNode.parentNode.parentNode.parentNode.id == "purchase") {
+                if (itemElement.parentNode.id == "purchase") {
                     requestAction('editSpecification', JSON.stringify(data));
                 }
-                if (element.parentNode.parentNode.parentNode.parentNode.id == "recently") {
+                if (itemElement.parentNode.id == "recently") {
                     requestAction('addItem', JSON.stringify(data));
                 }
                 document.activeElement.blur();
@@ -289,7 +370,7 @@
         }
         function itemBringClick(event) {
             const data = {
-                'name': this.id,
+                'name': this.dataset.name,
                 'specification': this.querySelector(".bring-list-item-specification-textbox").value
             }
             if (this.parentNode.classList.contains("purchase")) {
@@ -303,7 +384,7 @@
             //A little delay
             let typingTimer;
             let typeInterval = 500;
-            document.querySelector('.bring-list-search-bar-input').addEventListener('keyup', () => {
+            document.querySelector('.bring-list-search-bar-input').addEventListener('keyup', (event) => {
                 clearTimeout(typingTimer);
                 if (event.key === 'Enter') {
                     const element = event.currentTarget;
@@ -319,6 +400,10 @@
                 typingTimer = setTimeout(searchItem, typeInterval);
             });
             document.getElementById('search').setAttribute('placeholder',translate('What do you want to buy?'));
+            const reloadButton = document.getElementById('reload');
+            reloadButton.setAttribute('title', translate('Reload List'));
+            reloadButton.setAttribute('aria-label', translate('Reload List'));
+            reloadButton.addEventListener('click', reloadList);
         });
     </script>
 </head>
@@ -348,6 +433,11 @@
             <input class="bring-list-search-bar-input" type="text" placeholder="What do you want to buy?"
                 list="localItems" id="search">
             <datalist id="localItems"></datalist>
+            <button class="bring-list-reload" id="reload" type="button" title="Reload List" aria-label="Reload List">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
+                </svg>
+            </button>
         </div>
         <div class="bring-list-item-container purchase" id="purchase">
         </div>

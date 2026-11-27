@@ -13,6 +13,21 @@
             "Logout": "Abmelden",
             "Instance is inactive": "Instanz ist inaktiv",
             "Instance is in error state": "Instanz ist in Fehlerzustand",
+            "Connection error": "Verbindungsfehler",
+            "Bad Request": "Ungültige Anfrage",
+            "Unauthorized": "Nicht autorisiert",
+            "Forbidden": "Zugriff verweigert",
+            "Not Found": "Nicht gefunden",
+            "Method Not Allowed": "Methode nicht erlaubt",
+            "Server error": "Serverfehler",
+            "Request Timeout": "Zeitüberschreitung der Anfrage",
+            "Too Many Requests": "Zu viele Anfragen",
+            "Bad Gateway": "Fehlerhaftes Gateway",
+            "Service Unavailable": "Dienst nicht verfügbar",
+            "Gateway Timeout": "Zeitüberschreitung des Gateways",
+            "HTTP error": "HTTP-Fehler",
+            "Token refresh is already in progress": "Die Anmeldung wird bereits erneuert",
+            "Invalid response from server": "Ungültige Antwort vom Server",
             "This module is free for non-commercial use,\r\nDonations in support of the author are accepted here:": "Dieses Modul ist für die nicht kommerzielle Nutzung kostenlos,\r\nSchenkungen als Unterstützung für den Autor werden hier akzeptiert:"
         }
     }

@@ -7,6 +7,14 @@ require_once dirname(__DIR__) . '/libs/BringAPI.php';
 
 /**
  * BringConfigurator
+ *
+ * @project       Bring
+ * @file          module.php
+ * @package       Bring
+ * @author        Michael Tröger <nall4chan@gmail.com>
+ * @copyright     2024-2026 Michael Tröger
+ * @license       Custom Non-Commercial Share-Alike License (see LICENSE)
+ *
  * @method bool SendDebug(string $Message, mixed $Data, int $Format)
  */
 class BringConfigurator extends IPSModuleStrict
@@ -81,13 +89,9 @@ class BringConfigurator extends IPSModuleStrict
 
                 ]
             ];
-            $this->SendDebug('FORM', json_encode($Form), 0);
-            $this->SendDebug('FORM', json_last_error_msg(), 0);
             return json_encode($Form);
         }
         $Form['actions'][0]['values'] = $this->LoadLists();
-        $this->SendDebug('FORM', json_encode($Form), 0);
-        $this->SendDebug('FORM', json_last_error_msg(), 0);
         return json_encode($Form);
     }
 
@@ -162,12 +166,12 @@ class BringConfigurator extends IPSModuleStrict
         if (!$Result) {
             return [];
         }
-        $Result = unserialize($Result);
-        if ($Result === false) {
+        $Result = unserialize($Result, ['allowed_classes' => false]);
+        if (!is_array($Result)) {
             return [];
         }
         $this->SendDebug(__FUNCTION__, $Result, 0);
-        return $Result['lists'];
+        return $Result['lists'] ?? [];
     }
 
     /**

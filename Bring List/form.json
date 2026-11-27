@@ -21,6 +21,10 @@
             ]
         },
         {
+            "type": "Label",
+            "caption": "0 disables the automatic refresh. Short intervals put load on the unofficial Bring API, 60 seconds or more are recommended."
+        },
+        {
             "type": "CheckBox",
             "name": "EnableTextboxVariable",
             "caption": "Create Textbox Variable"
@@ -101,5 +105,16 @@
             ]
         }
     ],
-    "status": []
+    "status": [
+        {
+            "code": 201,
+            "icon": "error",
+            "caption": "No list selected"
+        },
+        {
+            "code": 202,
+            "icon": "error",
+            "caption": "Request to Bring failed"
+        }
+    ]
 }

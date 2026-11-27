@@ -1,9 +1,9 @@
 [![SDK](https://img.shields.io/badge/Symcon-PHPModul-red.svg)](https://www.symcon.de/service/dokumentation/entwicklerbereich/sdk-tools/sdk-php/)
-[![Module Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FNall-chan%2Fbring-symcon%2Frefs%2Fheads%2Fmaster%2Flibrary.json&query=%24.version&label=Modul%20Version&color=blue)]()
+[![Module Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FNall-chan%2Fbring-symcon%2Frefs%2Fheads%2Fmaster%2Flibrary.json&query=%24.version&label=Modul%20Version&color=blue)](https://community.symcon.de/t/modul-bring-einkauflisten-in-symcon/139030)
 [![Symcon Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FNall-chan%2Fbring-symcon%2Frefs%2Fheads%2Fmaster%2Flibrary.json&query=%24.compatibility.version&suffix=%3E&label=Symcon%20Version&color=green)](https://www.symcon.de/de/service/dokumentation/installation/migrationen/v80-v81-q3-2025/)  
-[![License](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-green.svg)](https://creativecommons.org/licenses/by-nc-sa/4.0/)
-[![Check Style](https://github.com/Nall-chan/bring-symcon/workflows/Check%20Style/badge.svg)](https://github.com/Nall-chan/CCast/actions)
-[![Run Tests](https://github.com/Nall-chan/bring-symcon/workflows/Run%20Tests/badge.svg)](https://github.com/Nall-chan/CCast/actions)  
+[![License](https://img.shields.io/badge/License-Custom--NC--SA-green.svg)](#6-lizenz)
+[![Check Style](https://github.com/Nall-chan/bring-symcon/workflows/Check%20Style/badge.svg)](https://github.com/Nall-chan/bring-symcon/actions)
+[![Run Tests](https://github.com/Nall-chan/bring-symcon/workflows/Run%20Tests/badge.svg)](https://github.com/Nall-chan/bring-symcon/actions)  
 [![PayPal.Me](https://img.shields.io/badge/PayPal-Me-lightblue.svg)](#3-spenden)
 [![Wunschliste](https://img.shields.io/badge/Wunschliste-Amazon-ff69fb.svg)](#3-spenden)  
 
@@ -11,26 +11,52 @@
 
 Einbinden von `Bring!` Einkauflisten in IPS.  
 
-
 ## Inhaltsverzeichnis <!-- omit in toc -->
 
-- [1. Voraussetzungen](#1-voraussetzungen)
-- [2. Software-Installation](#2-software-installation)
-- [3. Enthaltende Module](#3-enthaltende-module)
-- [4. Anhang](#4-anhang)
-	- [1. GUID der Module](#1-guid-der-module)
-	- [2. Changelog](#2-changelog)
-	- [3. Spenden](#3-spenden)
-- [5. Lizenz](#5-lizenz)
+- [1. Funktionsumfang](#1-funktionsumfang)
+- [Vorbemerkungen](#vorbemerkungen)
+  - [Zur Library](#zur-library)
+  - [Zur Integration von Geräten](#zur-integration-von-geräten)
+- [2. Voraussetzungen](#2-voraussetzungen)
+- [3. Software-Installation](#3-software-installation)
+- [4. Enthaltende Module](#4-enthaltende-module)
+- [5. Anhang](#5-anhang)
+  - [1. GUID der Module](#1-guid-der-module)
+  - [2. Changelog](#2-changelog)
+  - [3. Spenden](#3-spenden)
+- [6. Lizenz](#6-lizenz)
 
 ----------
 
-## 1. Voraussetzungen
+## 1. Funktionsumfang
+
+- Anmelden mit dem Konto bei Bring! (E-Mail-Adresse und Passwort).
+- Anlegen der Einkaufslisten des Kontos als Instanzen in Symcon (über einen Konfigurator).
+- Anzeigen der Artikel einer Liste (Kaufen / Zuletzt verwendet) als Textbox-Variable und in der Kachel-Visualisierung.
+- Artikel hinzufügen, entfernen und mit einer Spezifikation versehen (Textbox, Kachel, PHP-Funktionen).
+- Senden von Bring! Benachrichtigungen an die Mitglieder einer Liste, auch automatisch nach Änderungen aus Symcon.
+
+## Vorbemerkungen
+
+### Zur Library
+
+- Bring! bietet keine offizielle, dokumentierte Schnittstelle für Privatanwender. Die Library nutzt die Schnittstelle der Bring! Web-App (`web.getbring.com`). Diese Schnittstelle wurde aus dem Datenverkehr der Web-App analysiert (Grundlage für die Endpunkte war [helvete003/bring-api](https://github.com/helvete003/bring-api), das Repository enthält keine Lizenzangabe, Code wurde nicht übernommen).
+- Ändert Bring! die Schnittstelle, kann die Library ohne Vorankündigung nicht mehr funktionieren.
+- Die Library ist nicht von Bring! (Bring! Labs AG) autorisiert oder unterstützt. Bring!-Bilder (Artikel-Icons) und der Artikelkatalog werden von den Servern von Bring! geladen und in einem Cache-Ordner im Temp-Verzeichnis des Systems zwischengespeichert.
+- Nicht umgesetzt sind u.a. das Anlegen eigener Artikel mit eigenen Icons, das Verwalten von Listen und deren Mitgliedern sowie das Löschen von Artikeln aus „Zuletzt verwendet“.
+
+### Zur Integration von Geräten
+
+- Für die Anmeldung werden die Zugangsdaten (E-Mail-Adresse und Passwort) des Bring!-Kontos benötigt.
+- Das Passwort wird auf dem Symcon-System gespeichert, damit sich das Konto nach einem Verbindungsverlust oder einem abgelaufenen Token automatisch wieder anmelden kann. Es wird weder im Debug ausgegeben noch in der Konfiguration angezeigt. Beim Abmelden wird es gelöscht.
+- Die Zugangsdaten werden nur an Bring! gesendet. Wer Zugriff auf die Konsole oder das Dateisystem des Symcon-Systems hat, kann die gespeicherten Daten jedoch lesen. Ein eigenes Konto nur für Symcon, das die Listen teilt, ist daher empfehlenswert.
+
+## 2. Voraussetzungen
 
 - IP-Symcon ab Version 8.1
 - Account bei Bring!
 
-## 2. Software-Installation
+## 3. Software-Installation
   
 Über den 'Module-Store' in IPS das Modul `Bring!` hinzufügen.  
 **Bei kommerzieller Nutzung (z.B. als Errichter oder Integrator) wenden Sie sich bitte an den Autor.**  
@@ -50,7 +76,7 @@ Die weitere Konfiguration ist in der [Konfigurator-Instanz](Bring%20Configurator
 
 Allgemeine Informationen zum Hinzufügen von Instanzen in der [Dokumentation der Instanzen](https://www.symcon.de/service/dokumentation/konzepte/instanzen/#Instanz_hinzufügen)
 
-## 3. Enthaltende Module
+## 4. Enthaltende Module
 
 - **Bring Konto** ([Dokumentation](Bring%20Account/README.md))  
   IO-Modul für einen Bring! Konto.  
@@ -61,7 +87,7 @@ Allgemeine Informationen zum Hinzufügen von Instanzen in der [Dokumentation der
 - **Bring List** ([Dokumentation](Bring%20List/README.md))  
   Eine Einkaufliste des Accounts als Instanz in Symcon.  
 
-## 4. Anhang
+## 5. Anhang
 
 ### 1. GUID der Module
 
@@ -74,6 +100,36 @@ Allgemeine Informationen zum Hinzufügen von Instanzen in der [Dokumentation der
 ----------
 
 ### 2. Changelog
+
+**Version 1.30:**  
+
+> [!IMPORTANT]
+> Beim Abmelden in der Bring! Konto-Instanz wird jetzt auch das gespeicherte Passwort gelöscht, nach dem Abmelden erfolgt keine automatische Anmeldung mehr. Für eine erneute Anmeldung müssen die Zugangsdaten wieder eingegeben werden.  
+> Der Konfigurationsdialog der Bring! Konto-Instanz zeigt das gespeicherte Passwort nicht mehr an, beim Anmelden muss es neu eingegeben werden.  
+
+**Geändertes Verhalten:**  
+
+- Bring! Konto: Nach einem Verbindungsverlust oder abgelaufener Anmeldung wird die Anmeldung automatisch wiederhergestellt. Bei vorübergehenden Fehlern wird nach 60 Sekunden erneut versucht, nach drei Fehlversuchen in Folge zeigt die Instanz den neuen Status `Verbindungsfehler` (202)  
+- Bring List: Neue Statuscodes (aktiv, inaktiv ohne aktives Konto, keine Liste ausgewählt, Anfrage an Bring! fehlgeschlagen)  
+- Fehlermeldungen werden an den Aufrufer ausgegeben (Aktion, Skript, Formular) und sind übersetzt; die PHP-Funktionen prüfen ihre Parameter (leerer Artikelname, ungültiger Benachrichtigungstyp)  
+- Textbox-Variable: Leere Zeilen werden ignoriert, mehrfach eingetragene Artikel zählen einmal  
+- Der Artikelkatalog wird mindestens alle 7 Tage neu geladen  
+- Die Kachel entfernt Artikel, die in der Bring!-App gelöscht wurden  
+- Das Debug enthält keine Passwörter, Tokens und Cookies mehr  
+- Hinweis zum Aktualisierungsintervall im Konfigurationsdialog der Liste  
+- Bring List: Ab Symcon 9.1 wird die eigene Kachel auch maximiert (Visualisierungstyp `Vollbild`) angezeigt  
+- Bring List: Die Kachel hat einen Knopf zum Neuladen der Liste (z. B. nach Änderungen in der Bring!-App)  
+
+**Fehlerbehebungen:**  
+
+- Anmeldung schlug mit einem Fehler fehl, wenn Bring! das Profilbild als `image/jpeg;charset=UTF-8` auslieferte  
+- Artikel mit Sonderzeichen (z.B. `'`) im Namen konnten die Kachel zerstören  
+- Beim Abhaken der Artikel ohne Verbindung zu Bring! erschien keine Fehlermeldung  
+- Artikel mit dem Namen `search`, `container` oder `purchase` störten die Kachel  
+- Spezifikation eines Artikels an erster Stelle von `Zuletzt verwendet` wurde nicht korrekt übernommen  
+- Fehlgeschlagene Downloads von Artikelbildern führten dauerhaft zu leeren Bildern  
+- `BRING_SendNotify` und `BRING_SendUrgentItemNotify` brachen nach dem Senden mit einem Fehler ab  
+- Variable `Liste neu laden` verursachte beim Anlegen der Instanz eine Warnung  
 
 **Version 1.20:**  
 
@@ -98,7 +154,7 @@ Die Library ist für die nicht kommerzielle Nutzung kostenlos, Schenkungen als U
 
 [![Wunschliste](https://img.shields.io/badge/Wunschliste-Amazon-ff69fb.svg)](https://www.amazon.de/hz/wishlist/ls/YU4AI9AQT9F?ref_=wl_share) 
 
-## 5. Lizenz
+## 6. Lizenz
 
-  IPS-Modul:  
-  [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)  
+IPS-Modul:  
+[Custom NC-SA](LICENSE)  

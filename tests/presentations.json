@@ -1,0 +1,31 @@
+{
+    "_comment": "Parameterlisten der Darstellungen aus IPS_GetPresentations (Symcon 9.1 Rust-Edition, 2026-10-25). Nur die von dieser Library genutzten Darstellungen.",
+    "{6F477326-1683-A2FD-D2E7-477F366ECB62}": {
+        "name": "Value Input",
+        "variableTypes": [1, 2, 3],
+        "parameters": {
+            "MULTILINE": {"type": "bool", "variableTypes": [3]},
+            "PREFIX": {"type": "string"},
+            "SUFFIX": {"type": "string"}
+        }
+    },
+    "{52D9E126-D7D2-2CBB-5E62-4CF7BA7C5D82}": {
+        "name": "Enumeration",
+        "variableTypes": [0, 1, 2, 3],
+        "parameters": {
+            "DISPLAY": {"type": "int"},
+            "ICON": {"type": "string"},
+            "LAYOUT": {"type": "int"},
+            "OPTIONS": {
+                "type": "json-list",
+                "entry": {
+                    "Caption": {"type": "string"},
+                    "Color": {"type": "int", "min": -1, "max": 16777215},
+                    "IconActive": {"type": "bool"},
+                    "IconValue": {"type": "string"},
+                    "Value": {"type": "variableType"}
+                }
+            }
+        }
+    }
+}

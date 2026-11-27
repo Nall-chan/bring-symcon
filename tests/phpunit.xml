@@ -1,9 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/9.3/phpunit.xsd">
-    <source>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/11.5/phpunit.xsd"
+         displayDetailsOnTestsThatTriggerDeprecations="true"
+         displayDetailsOnTestsThatTriggerWarnings="true">
+    <source ignoreIndirectDeprecations="true" restrictNotices="true" restrictWarnings="true">
         <include>
-            <directory suffix=".php">../bring-symcon</directory>
+            <directory suffix=".php">../libs</directory>
+            <directory suffix=".php">../Bring Account</directory>
+            <directory suffix=".php">../Bring Configurator</directory>
+            <directory suffix=".php">../Bring List</directory>
         </include>
+        <exclude>
+            <directory>stubs</directory>
+            <directory>../libs/helper</directory>
+        </exclude>
     </source>
     <php>
         <const name="PHPUNIT_TESTSUITE" value="true"/>

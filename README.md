@@ -130,6 +130,7 @@ Allgemeine Informationen zum Hinzufügen von Instanzen in der [Dokumentation der
 - Fehlgeschlagene Downloads von Artikelbildern führten dauerhaft zu leeren Bildern  
 - `BRING_SendNotify` und `BRING_SendUrgentItemNotify` brachen nach dem Senden mit einem Fehler ab  
 - Variable `Liste neu laden` verursachte beim Anlegen der Instanz eine Warnung  
+- Bring List: In der Kachel konnten in der Symcon App (Android und iOS) Artikel nicht zuverlässig hinzugefügt und Spezifikationen nicht zuverlässig geändert werden  
 
 **Version 1.20:**  
 

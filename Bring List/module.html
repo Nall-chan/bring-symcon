@@ -45,6 +45,7 @@
         }
 
         .bring-list-search-bar {
+            margin: 0;
             display: flex;
             align-items: center;
             gap: 8px;
@@ -319,7 +320,8 @@
                             clone.querySelector(".bring-list-item-specification-textbox").value = data.item.specification;
                             clone.querySelector('bring-list-item').addEventListener('click', itemBringClick);
                             clone.querySelector('input').addEventListener('click', noBringClick);
-                            clone.querySelector('input').addEventListener('keyup', editBringSpecification);
+                            clone.querySelector('input').addEventListener('keydown', blurOnEnter);
+                            clone.querySelector('input').addEventListener('change', editBringSpecification);
                             element.append(clone);
                         }
                         break;
@@ -333,23 +335,28 @@
             event.stopPropagation();
         }
 
-        function editBringSpecification(event) {
-            if (event.key === 'Enter') {
-                const element = event.currentTarget;
-                const itemElement = element.closest('bring-list-item');
-                const data = {
-                    'name': itemElement.dataset.name,
-                    'specification': element.value
-                }
-                if (itemElement.parentNode.id == "purchase") {
-                    requestAction('editSpecification', JSON.stringify(data));
-                }
-                if (itemElement.parentNode.id == "recently") {
-                    requestAction('addItem', JSON.stringify(data));
-                }
-                document.activeElement.blur();
+        // Eingabetaste schließt die Eingabe ab (keyCode 13 für ältere mobile WebViews)
+        function blurOnEnter(event) {
+            if (event.key === 'Enter' || event.keyCode === 13) {
+                event.preventDefault();
+                event.currentTarget.blur();
             }
+        }
 
+        // 'change' kommt nach Eingabetaste, Tastatur schließen oder Tippen außerhalb, auch auf Android und iOS
+        function editBringSpecification(event) {
+            const element = event.currentTarget;
+            const itemElement = element.closest('bring-list-item');
+            const data = {
+                'name': itemElement.dataset.name,
+                'specification': element.value
+            }
+            if (itemElement.parentNode.id == "purchase") {
+                requestAction('editSpecification', JSON.stringify(data));
+            }
+            if (itemElement.parentNode.id == "recently") {
+                requestAction('addItem', JSON.stringify(data));
+            }
         }
         function searchItem(event) {
             const localItems = document.getElementById('localItems');
@@ -384,20 +391,25 @@
             //A little delay
             let typingTimer;
             let typeInterval = 500;
-            document.querySelector('.bring-list-search-bar-input').addEventListener('keyup', (event) => {
+            // 'input' statt 'keyup': mobile Tastaturen liefern beim Tippen keine verwertbaren Tastencodes
+            document.getElementById('search').addEventListener('input', () => {
                 clearTimeout(typingTimer);
-                if (event.key === 'Enter') {
-                    const element = event.currentTarget;
-                    const data = {
-                        'name': element.value,
-                        'specification': ''
-                    }
-                    if (element.value != '') {
-                        requestAction('addItem', JSON.stringify(data));
-                    }
-                    return;
-                }
                 typingTimer = setTimeout(searchItem, typeInterval);
+            });
+            // Hinzufügen über das Absenden des Formulars: Eingabetaste bzw. Senden-Taste der Bildschirmtastatur
+            document.getElementById('searchForm').addEventListener('submit', (event) => {
+                event.preventDefault();
+                clearTimeout(typingTimer);
+                const element = document.getElementById('search');
+                const name = element.value.trim();
+                if (name != '') {
+                    requestAction('addItem', JSON.stringify({
+                        'name': name,
+                        'specification': ''
+                    }));
+                }
+                element.value = '';
+                element.blur();
             });
             document.getElementById('search').setAttribute('placeholder',translate('What do you want to buy?'));
             const reloadButton = document.getElementById('reload');
@@ -429,16 +441,16 @@
                 </div>
             </bring-list-item>
         </template>
-        <div class="bring-list-search-bar">
+        <form class="bring-list-search-bar" id="searchForm" action="#" autocomplete="off">
             <input class="bring-list-search-bar-input" type="text" placeholder="What do you want to buy?"
-                list="localItems" id="search">
+                list="localItems" id="search" enterkeyhint="send">
             <datalist id="localItems"></datalist>
             <button class="bring-list-reload" id="reload" type="button" title="Reload List" aria-label="Reload List">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
                 </svg>
             </button>
-        </div>
+        </form>
         <div class="bring-list-item-container purchase" id="purchase">
         </div>
         <bring-expandable-section class="bring-model-section">

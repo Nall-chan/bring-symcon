@@ -119,7 +119,7 @@ Wird der Text der Variable geändert, werden die Unterschiede zur Liste an Bring
 
 ![Kachel maximiert](imgs/tile_list.png)  
 
-In der Kachel werden die Artikel mit ihrem Bild angezeigt. Ein Klick auf einen Artikel unter `Kaufen` verschiebt ihn nach `Zuletzt verwendet`, ein Klick auf einen Artikel unter `Zuletzt verwendet` setzt ihn wieder auf die Liste. Die Spezifikation kann im Textfeld unter dem Artikel mit der Eingabetaste geändert werden. Über die Suchzeile können Artikel gesucht und mit der Eingabetaste hinzugefügt werden.  
+In der Kachel werden die Artikel mit ihrem Bild angezeigt. Ein Klick auf einen Artikel unter `Kaufen` verschiebt ihn nach `Zuletzt verwendet`, ein Klick auf einen Artikel unter `Zuletzt verwendet` setzt ihn wieder auf die Liste. Die Spezifikation kann im Textfeld unter dem Artikel geändert werden, sie wird mit der Eingabetaste oder beim Verlassen des Feldes übernommen. Über die Suchzeile können Artikel gesucht und mit der Eingabetaste (auf Smartphones und Tablets mit der Senden-Taste der Bildschirmtastatur) hinzugefügt werden.  
 Artikel, die in der Bring!-App gelöscht werden, verschwinden nach der nächsten Aktualisierung der Liste auch aus der Kachel. Der runde Knopf neben der Suchzeile lädt die Liste sofort neu.  
 Ab Symcon 9.1 nutzt die Instanz den Visualisierungstyp `Vollbild`, damit die eigene Kachel auch maximiert angezeigt wird.  
 

@@ -324,6 +324,19 @@ namespace Bring{
     }
 
     /**
+     * VisualizationType
+     *
+     * Werte für SetVisualizationType. Die Kernel-Konstanten INSTANCE_VISUALIZATION_TYPE_* gibt es
+     * nicht in jeder unterstützten Symcon-Version (vor 9.1 fehlen sie teilweise), daher eigene Werte.
+     */
+    class VisualizationType
+    {
+        public const None = 0;
+        public const Html = 1;
+        public const HtmlFullscreen = 2;
+    }
+
+    /**
      * FlowToParent
      */
     class FlowToParent

@@ -191,7 +191,7 @@ class BringList extends IPSModuleStrict
             $this->UnregisterVariable(\Bring\Variable::UrgentItem);
         }
 
-        $this->SetVisualizationType($this->ReadPropertyBoolean(\Bring\Property::EnableTileDisplay) ? $this->GetHtmlVisualizationType() : INSTANCE_VISUALIZATION_TYPE_NONE);
+        $this->SetVisualizationType($this->ReadPropertyBoolean(\Bring\Property::EnableTileDisplay) ? $this->GetHtmlVisualizationType() : \Bring\VisualizationType::None);
 
         if (IPS_GetKernelRunlevel() != KR_READY) {
             $this->RegisterMessage(0, IPS_KERNELSTARTED);
@@ -648,19 +648,20 @@ class BringList extends IPSModuleStrict
      * GetHtmlVisualizationType
      *
      * Liefert den Visualisierungstyp der eigenen HTML-Kachel.
-     * Ab Symcon 9.1 zeigt INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN (2) die HTML-Kachel auch im Vollbild,
-     * vorher gibt es nur INSTANCE_VISUALIZATION_TYPE_HTML (1).
-     * Die Konstante gibt es erst ab 9.1 und sie ist zugleich die Erkennung der Version. Sie darf deshalb
-     * nicht selbst per define() angelegt werden: Das wirkt global im PHP-Worker und würde vor 9.1 die
-     * Erkennung dieses und anderer Module verfälschen. Zugriff per constant(), da sie vor 9.1 fehlt.
+     * Ab Symcon 9.1 zeigt der Typ HTML-Vollbild (2) die HTML-Kachel auch im Vollbild, vorher gibt es nur HTML (1).
+     * Die Kernel-Konstanten INSTANCE_VISUALIZATION_TYPE_* fehlen in älteren Versionen (auch _HTML), daher
+     * werden nur die eigenen Werte aus \Bring\VisualizationType gesetzt. Die Konstante
+     * INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN dient nur per defined() als Erkennung von 9.1. Sie darf
+     * nie selbst per define() angelegt werden: Das wirkt global im PHP-Worker und würde die Erkennung
+     * dieses und anderer Module verfälschen.
      *
      * @return int
      */
     private function GetHtmlVisualizationType(): int
     {
         return defined('INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN')
-            ? (int) constant('INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN')
-            : INSTANCE_VISUALIZATION_TYPE_HTML;
+            ? \Bring\VisualizationType::HtmlFullscreen
+            : \Bring\VisualizationType::Html;
     }
 
     /**

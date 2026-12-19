@@ -1,0 +1,148 @@
+/* Bring – Bausteine der Instanz-Kachel (Aufbau nach .claude-rules/kachel-design.md, Vorlage FritzBox libs/tile).
+   Farben nur aus dem Design der Kachel-Visualisierung (CSS-Variablen der Visu), Abstufungen per color-mix().
+   Die Rückfallwerte gelten nur ohne Visu (z.B. Vorschau im Browser).
+   Größenstufen setzt tile.js als Klasse an #app: size-mini, size-compact, size-wide, size-full. */
+:root {
+  --accent: var(--accent-color, #00cdab);
+  --on-accent: var(--on-accent-color, #fff);
+  --text: var(--content-color, #1d1d1f);
+  --card: var(--card-color, #fff);
+  --on-light: var(--on-light-card-color, #1d1d1f);
+  --on-dark: var(--on-dark-card-color, #fff);
+  --chart: var(--chart-color, var(--accent));
+  --disabled: var(--disabled-color, color-mix(in srgb, var(--text) 40%, transparent));
+  --error: var(--error-color, #e5484d);
+  --on-error: var(--on-error-color, #fff);
+  /* Zustandsfarben nach Bedeutung (die Akzentfarbe steht nur für Bedienung: gewählt, an).
+     Die Visu liefert dafür keine Variablen, deshalb feste Standardfarben, nur hier.
+     Fehler bleibt --error der Visu. Im CSS die Rollen-Klassen verwenden (.ok, .warning, .event, .info, .error). */
+  --ok: #19d400;      /* in Ordnung: alles eingekauft, Benachrichtigung gesendet */
+  --warning: #ffc107; /* Warnung */
+  --event: #ff9800;   /* Ereignis, dringender Hinweis */
+  --info: #2196f3;    /* Hinweis, Aufgabe */
+  --muted: color-mix(in srgb, var(--text) 60%, transparent);
+  --surface: color-mix(in srgb, var(--text) 7%, transparent);
+  --line: color-mix(in srgb, var(--text) 18%, transparent);
+  --neutral: var(--muted);
+  /* Platz für den Maximieren-Pfeil oben rechts (0, wenn die Kachel eine Überschrift hat; tile.js) */
+  --corner: 34px;
+}
+/* touch-action: Die Symcon-App (Android) vergrößert und verschiebt die Kachel sonst mit zwei Fingern (kachel-html-sdk.md) */
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; touch-action: pan-x pan-y; }
+body { box-sizing: border-box; padding-top: var(--title-space, 0px); font: 14px/1.35 Poppins, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: var(--text); }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:disabled { cursor: default; color: var(--disabled); }
+/* color-scheme nur an Eingabefeldern, nie an der ganzen Seite (sonst zeichnet der Browser das iframe deckend) */
+select, input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 2px 6px; color-scheme: light dark; text-overflow: ellipsis; }
+input:focus { outline: none; border-color: var(--accent); }
+input::placeholder { color: var(--muted); }
+select option { background: var(--card); color: var(--text); }
+[hidden] { display: none !important; }
+.muted { color: var(--muted); }
+.app { position: relative; height: 100%; display: flex; flex-direction: column; gap: 8px; padding: 8px 12px 12px; }
+
+/* Kopfzeile: Eingabe bzw. Kennzahlen links, rechts Platz für den Maximieren-Pfeil der Visu */
+.head { display: flex; align-items: center; gap: 8px; min-height: 26px; padding-right: var(--corner); flex: none; }
+.kpi { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1; min-height: 0; text-align: center; gap: 2px; }
+.kpi .big { font-size: clamp(26px, 14vmin, 54px); font-weight: 300; line-height: 1; }
+/* line-height und padding-bottom: sonst schneidet overflow die Unterlängen von Poppins ab (kachel-design.md) */
+.kpi .sub { font-size: 12px; color: var(--muted); line-height: 1.3; padding-bottom: 2px; }
+.kpi.alert .big { color: var(--error); }
+
+/* Zustand nach Rolle: gefüllt, Schrift je nach Helligkeit der Farbe; mit .tint getönt (ruhige Zustände) */
+.ok { --state: var(--ok); --on-state: var(--on-light); }
+.warning { --state: var(--warning); --on-state: var(--on-light); }
+.event { --state: var(--event); --on-state: var(--on-light); }
+.info { --state: var(--info); --on-state: var(--on-dark); }
+.neutral { --state: var(--neutral); --on-state: var(--card); }
+.kpi .sub.ok { color: var(--state); }
+
+/* Schaltflächen */
+.btn { display: inline-grid; place-items: center; min-width: 30px; height: 30px; padding: 0 6px; border-radius: 8px; font-size: 15px; }
+.btn:hover:not(:disabled) { background: var(--line); }
+.btn.accent { color: var(--accent); }
+.btn.danger:hover:not(:disabled) { background: var(--error); color: var(--on-error); }
+.tool { padding: 4px 12px; border-radius: 8px; background: var(--surface); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.tool:hover:not(:disabled) { background: var(--line); }
+.tool.primary { background: var(--accent); color: var(--on-accent); }
+.tool.danger { background: var(--error); color: var(--on-error); }
+.tool.busy { background: var(--accent); color: var(--on-accent); }
+/* Getönt in der Zustandsfarbe bzw. in der Farbe aus der Darstellung der Variable (--state per style) */
+.tool.tint { background: color-mix(in srgb, var(--state) 16%, transparent); text-align: left; }
+.tool.tint:hover:not(:disabled) { background: color-mix(in srgb, var(--state) 28%, transparent); }
+.tools { display: flex; flex-direction: column; gap: 6px; align-items: stretch; overflow: auto; min-height: 0; flex: none; max-height: 60%; }
+/* Auswahl-Chips: bleiben einzeilig und scrollen seitlich, wenn der Platz nicht reicht */
+.seg { display: inline-flex; border-radius: 999px; background: var(--surface); padding: 3px; gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.seg button { padding: 3px 10px; border-radius: 999px; font-size: 12.5px; white-space: nowrap; }
+.seg button.on { background: var(--accent); color: var(--on-accent); }
+.seg button:hover:not(.on) { background: var(--line); }
+.seg .cnt { opacity: .7; margin-left: 4px; }
+
+/* Gruppen mit Überschrift */
+.group { display: flex; flex-direction: column; min-height: 0; background: color-mix(in srgb, var(--text) 4%, transparent); border: 1px solid var(--line); border-radius: 12px; padding: 4px 10px 8px; }
+.group.grow { flex: 1; }
+.ghead { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); flex: none; flex-wrap: wrap; }
+/* Listen mit Filter und Suche (kachel-design.md): Auswahl-Chips links, Suche rechts, „Einträge“ in der zweiten Zeile links */
+.ghead > .seg { flex: 0 1 auto; min-width: 0; text-transform: none; letter-spacing: 0; color: var(--text); font-weight: 400; }
+.ghead .search { margin-left: auto; flex: 1 1 110px; max-width: 220px; }
+.ghead .limit { order: 9; flex-basis: 100%; }
+.ghead select, .ghead input { font-size: 12.5px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+/* Eingabe: Suchen und Hinzufügen in einem Feld */
+.search { display: flex; flex: 1; min-width: 0; margin: 0; }
+.search input { width: 100%; min-width: 0; padding: 4px 10px; }
+
+/* Listen */
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; overflow: auto; min-height: 0; flex: 1; }
+.list > * { flex: none; }
+.row { display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 10px; border-radius: 10px; background: var(--surface); min-height: 38px; cursor: pointer; }
+.row:hover { background: color-mix(in srgb, var(--text) 11%, transparent); }
+.row.recent .l1 { font-weight: 400; color: var(--muted); }
+.row.recent .ico { color: var(--muted); }
+.row.busy { opacity: .45; }
+.row.open { flex-wrap: wrap; row-gap: 6px; cursor: default; }
+.rowdetails { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 6px 4px 0; border-top: 1px solid var(--line); font-size: 12px; cursor: default; }
+.rowdetails form { display: flex; flex-wrap: wrap; flex: 1 1 160px; gap: 6px; margin: 0; min-width: 0; }
+.rowdetails input { flex: 1 1 110px; min-width: 0; padding: 4px 8px; }
+.row .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.row .main > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .l1 { font-weight: 500; }
+.row .l2 { font-size: 12px; color: var(--muted); }
+.row .side { display: flex; align-items: center; gap: 2px; flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+/* Artikelbild von Bring (weiße Zeichnung auf transparentem Grund) als Maske: so folgt es der Schriftfarbe der Visu */
+.row .ico { width: 30px; height: 30px; flex: none; display: grid; place-items: center; color: var(--text); font-weight: 500; }
+.row .ico.pic { background: currentColor; -webkit-mask: var(--img) center / contain no-repeat; mask: var(--img) center / contain no-repeat; }
+.empty { padding: 16px; text-align: center; color: var(--muted); margin: auto; }
+/* Breite Kachel (ab 900 px, unabhängig von der Höhe): Liste zweispaltig */
+@media (min-width: 900px) {
+  .list.two { display: grid; grid-template-columns: 1fr 1fr; align-content: start; align-items: start; gap: 4px 10px; }
+}
+
+/* Hinweis unten über die ganze Breite (verschwindet nach einigen Sekunden), optional mit Aktion (z.B. Rückgängig) */
+.notice { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: var(--error); color: var(--on-error); font-size: 13px; box-shadow: 0 2px 8px #0004; }
+.notice > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notice.plain { background: var(--card); color: var(--text); border: 1px solid var(--line); }
+.notice.ok { background: var(--card); color: var(--text); border: 1px solid var(--state); }
+.notice button { flex: none; font-weight: 500; color: var(--accent); padding: 2px 6px; border-radius: 8px; }
+.notice button:hover { background: var(--surface); }
+
+/* Sicherheitsabfrage innerhalb der Kachel */
+.dialog { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; background: color-mix(in srgb, var(--card) 70%, transparent); }
+.dialog > div { max-width: 90%; padding: 14px 16px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 4px 16px #0004; display: flex; flex-direction: column; gap: 12px; }
+.dialog .btns { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Spalten bei breiter Kachel */
+.cols { flex: 1; min-height: 0; display: flex; gap: 14px; }
+.cols > .col { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+.cols > .col.side { flex: 0 0 34%; max-width: 300px; }
+.cols > .col.main { flex: 1; }
+.col.side .kpi { flex: 1 1 60px; overflow: hidden; }
+.col.side .stand { flex: none; align-self: stretch; text-align: center; color: var(--muted); }
+
+/* Sehr kleine Kachel (1 × 1, ca. 100 px): alles enger */
+@media (max-width: 130px), (max-height: 130px) {
+  .app { padding: 8px 3px 4px; gap: 2px; }
+  .kpi { overflow: hidden; gap: 0; }
+  .kpi .big { font-size: 22px; }
+  .kpi .sub { font-size: 10px; letter-spacing: -.2px; }
+}

@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 eval('declare(strict_types=1);namespace BringConfigurator {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/DebugHelper.php') . '}');
+eval('declare(strict_types=1);namespace BringConfigurator {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/BufferHelper.php') . '}');
+eval('declare(strict_types=1);namespace BringConfigurator {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/ParentIOHelper.php') . '}');
 require_once dirname(__DIR__) . '/libs/BringAPI.php';
 
 /**
@@ -15,11 +17,18 @@ require_once dirname(__DIR__) . '/libs/BringAPI.php';
  * @copyright     2024-2026 Michael Tröger
  * @license       Custom Non-Commercial Share-Alike License (see LICENSE)
  *
+ * @property int $ParentID
+ * @method int RegisterParent()
  * @method bool SendDebug(string $Message, mixed $Data, int $Format)
  */
 class BringConfigurator extends IPSModuleStrict
 {
     use \BringConfigurator\DebugHelper;
+    use \BringConfigurator\BufferHelper;
+    use \BringConfigurator\InstanceStatus {
+        \BringConfigurator\InstanceStatus::MessageSink as IOMessageSink;
+        \BringConfigurator\InstanceStatus::RequestAction as IORequestAction;
+    }
 
     /**
      * Create
@@ -30,6 +39,7 @@ class BringConfigurator extends IPSModuleStrict
     {
         //Never delete this line!
         parent::Create();
+        $this->ParentID = 0;
     }
 
     /**
@@ -52,6 +62,50 @@ class BringConfigurator extends IPSModuleStrict
     {
         //Never delete this line!
         parent::ApplyChanges();
+        $this->ParentID = 0;
+        // Das Konto erst lesen, wenn der Kernel bereit ist
+        if (IPS_GetKernelRunlevel() != KR_READY) {
+            $this->RegisterMessage(0, IPS_KERNELSTARTED);
+            return;
+        }
+        $this->RegisterParent();
+        $this->UpdateSummary();
+    }
+
+    /**
+     * MessageSink
+     * Interne Funktion des SDK.
+     *
+     * @param  int $TimeStamp
+     * @param  int $SenderID
+     * @param  int $Message
+     * @param  array $Data
+     * @return void
+     */
+    public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
+    {
+        if ($Message == IPS_KERNELSTARTED) {
+            $this->UnregisterMessage(0, IPS_KERNELSTARTED);
+            $this->ApplyChanges();
+            return;
+        }
+        if (IPS_GetKernelRunlevel() != KR_READY) {
+            return;
+        }
+        $this->IOMessageSink($TimeStamp, $SenderID, $Message, $Data);
+    }
+
+    /**
+     * RequestAction
+     * Interne Funktion des SDK. Verarbeitet nur den Statuswechsel des Kontos.
+     *
+     * @param  string $Ident
+     * @param  mixed $Value
+     * @return void
+     */
+    public function RequestAction(string $Ident, mixed $Value): void
+    {
+        $this->IORequestAction($Ident, $Value);
     }
 
     /**
@@ -117,6 +171,32 @@ class BringConfigurator extends IPSModuleStrict
     protected function GetConfigParam(mixed &$item1, int $InstanceID, string $ConfigParam): void
     {
         $item1 = IPS_GetProperty($InstanceID, $ConfigParam);
+    }
+
+    /**
+     * Wird ausgeführt wenn sich der Status vom Parent ändert (verbunden, getrennt, an- oder abgemeldet).
+     * @access protected
+     */
+    protected function IOChangeState(int $State): void
+    {
+        $this->UpdateSummary();
+    }
+    /**
+     * UpdateSummary
+     *
+     * Zeigt den Benutzer des verbundenen Bring! Kontos als Zusammenfassung im Objektbaum (nur Anzeige, keine Datenquelle).
+     * Das Konto beantwortet die Frage ohne Anfrage an Bring. Ohne Konto bzw. ohne Anmeldung bleibt die Zusammenfassung leer.
+     *
+     * @return void
+     */
+    private function UpdateSummary(): void
+    {
+        $User = '';
+        if ($this->ParentID > 0) {
+            $Result = @$this->SendDataToParent(\Bring\Api::GetUser());
+            $User = is_string($Result) ? @unserialize($Result, ['allowed_classes' => false]) : '';
+        }
+        $this->SetSummary(is_string($User) ? $User : '');
     }
 
     /**

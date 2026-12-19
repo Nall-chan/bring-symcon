@@ -94,6 +94,24 @@ namespace Bring{
         }
 
         /**
+         * GetUser
+         *
+         * Fragt die Konto-Instanz nach dem angemeldeten Benutzer (ohne Anfrage an Bring).
+         * Die Antwort ist die serialisierte E-Mail-Adresse oder ein leerer String, wenn niemand angemeldet ist.
+         *
+         * @return string
+         */
+        public static function GetUser(): string
+        {
+            return json_encode([
+                \Bring\FlowToParent::DataID     => \Bring\GUID::SendToIO,
+                \Bring\FlowToParent::Method     => \Bring\FlowToParent::MethodGetUser,
+                \Bring\FlowToParent::Url        => '',
+                \Bring\FlowToParent::Payload    => []
+            ]);
+        }
+
+        /**
          * SendNotification
          *
          * @param  string $ListUuid
@@ -193,6 +211,31 @@ namespace Bring{
         }
 
         /**
+         * RemoveItem
+         *
+         * Entfernt einen Artikel ganz aus der Liste (aus „Kaufen“ und „Zuletzt verwendet“).
+         *
+         * @param  string $ListUuid
+         * @param  string $ItemName
+         * @return string
+         */
+        public static function RemoveItem(string $ListUuid, string $ItemName): string
+        {
+            return json_encode([
+                \Bring\FlowToParent::DataID     => \Bring\GUID::SendToIO,
+                \Bring\FlowToParent::Method     => \Bring\Api\RequestMethod::PUT,
+                \Bring\FlowToParent::Url        => self::ListUrl($ListUuid),
+                \Bring\FlowToParent::Payload    => [
+                    'purchase'     => '',
+                    'recently'     => '',
+                    'specification'=> '',
+                    'remove'       => $ItemName,
+                    'sender'       => '%%%PublicUserUuid%%%'
+                ]
+            ]);
+        }
+
+        /**
          * GetApiHeader
          *
          * @return array Header
@@ -263,7 +306,6 @@ namespace Bring{
         public const EnableRefreshIntegerVariable = 'EnableRefreshIntegerVariable';
         public const EnableNotificationIntegerVariable = 'EnableNotificationIntegerVariable';
         public const EnableNotificationStringVariable = 'EnableNotificationStringVariable';
-        public const EnableTileDisplay = 'EnableTileDisplay';
         public const AutomaticallySendNotification = 'AutomaticallySendNotification';
 
     }
@@ -313,7 +355,7 @@ namespace Bring{
     /**
      * TileAction
      *
-     * Aktionen, die die Kachel (module.html) per requestAction auslöst.
+     * Aktionen, die die Kachel (libs/tile/tile.js, Bring List/tile.js) per requestAction auslöst.
      */
     class TileAction
     {
@@ -321,6 +363,19 @@ namespace Bring{
         public const AddItem = 'addItem';
         public const EditSpecification = 'editSpecification';
         public const ReloadList = 'reloadList';
+        /**
+         * Artikel umbenennen (ersetzen) bzw. ganz aus der Liste entfernen.
+         */
+        public const RenameItem = 'renameItem';
+        public const RemoveItem = 'removeItem';
+        /**
+         * Die Kachel fordert ihre Daten an (beim Start).
+         */
+        public const Reload = 'TileReload';
+        /**
+         * Die Kachel fordert fehlende Artikelbilder an.
+         */
+        public const Icons = 'TileIcons';
     }
 
     /**
@@ -345,6 +400,10 @@ namespace Bring{
         public const Url = 'Url';
         public const Method = 'Method';
         public const Payload = 'Payload';
+        /**
+         * Wert für Method: keine Anfrage an Bring, das Konto liefert den angemeldeten Benutzer (E-Mail-Adresse).
+         */
+        public const MethodGetUser = 'GetUser';
     }
 
 }

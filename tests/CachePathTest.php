@@ -8,11 +8,6 @@ require_once __DIR__ . '/../libs/CachePath.php';
 
 class CachePathTest extends TestCase
 {
-    /**
-     * Flags wie in BringList::JsonScriptFlags.
-     */
-    private const JsonScriptFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS;
-
     public static function validLocales(): array
     {
         return [['de-DE'], ['en_US'], ['de'], ['fr-CH'], ['pt-BR']];
@@ -78,26 +73,5 @@ class CachePathTest extends TestCase
         $this->assertTrue(\Bring\CachePath::IsPng("\x89PNG\r\n\x1a\nrest"));
         $this->assertFalse(\Bring\CachePath::IsPng(''));
         $this->assertFalse(\Bring\CachePath::IsPng('<!DOCTYPE html>'));
-    }
-
-    /**
-     * Die Einbettung der Kachel-Nachrichten (BringList::GetVisualizationTile) darf bei keinem Artikelnamen
-     * das JS-String-Literal oder das Script-Tag verlassen.
-     */
-    public function testTileEmbeddingIsSafe(): void
-    {
-        $Names = ["Kinder's", "'+alert(1)+'", '</script><script>alert(1)</script>', 'a"b', "line\nbreak", "\u{2028}x", '\\'];
-        $Messages = [];
-        foreach ($Names as $Name) {
-            $Messages[] = ['ident' => 'purchase', 'item' => ['name' => $Name, 'specification' => $Name]];
-        }
-        $Literal = json_encode(json_encode($Messages), self::JsonScriptFlags);
-        $this->assertStringNotContainsString("'", $Literal);
-        $this->assertStringNotContainsString('<', $Literal);
-        $this->assertStringNotContainsString('>', $Literal);
-        $this->assertStringNotContainsString('&', $Literal);
-        $this->assertStringNotContainsString("\n", $Literal);
-        // Das Literal entspricht wieder dem ursprünglichen JSON.
-        $this->assertSame($Messages, json_decode(json_decode($Literal), true));
     }
 }

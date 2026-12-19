@@ -32,7 +32,7 @@ Abbilden einer Einkaufliste in Symcon.
 
 - Abbilden einer Bring!-Liste in Symcon (Artikel unter `Kaufen` und `Zuletzt verwendet`)
 - Artikel hinzufügen, abhaken (nach `Zuletzt verwendet` verschieben) und mit einer Spezifikation versehen, per Textbox, Kachel oder PHP-Funktion
-- Eigene Kachel für die Kachel-Visualisierung mit Artikelbildern und Suche
+- Eigene Kachel für die Kachel-Visualisierung mit Artikelbildern, Suche und Benachrichtigungen an die Mitglieder der Liste
 - Senden von Bring! Benachrichtigungen, auf Wunsch automatisch nach Änderungen aus Symcon
 - Automatische Aktualisierung der Liste in einstellbarem Intervall
 
@@ -61,7 +61,6 @@ __Konfigurationsseite:__
 | Schaltfläche zum Aktualisieren erstellen                    | EnableRefreshIntegerVariable      | bool   | true         | Für manuellen Download der Liste                                                                                                                              |
 | Schaltfläche zum Senden von Benachrichtigung erstellen      | EnableNotificationIntegerVariable | bool   | true         | Versendet eine Bring! Benachrichtigung                                                                                                                        |
 | Textfeld zum Senden einer Artikelbenachrichtigung erstellen | EnableNotificationStringVariable  | bool   | true         | Textfeld, dessen Inhalt als Benachrichtigung `dringend benötigt` gesendet wird                                                                                |
-| Kachel Visualisierung aktivieren                            | EnableTileDisplay                 | bool   | true         | Sofern aktiv, wird eine spezielle Kachel für die Kachel-Visualisierung genutzt                                                                                |
 | Automatische Benachrichtigung senden                        | AutomaticallySendNotification     | int    | 0            | Zeit in Sekunden, nach der eine Änderung der Liste aus Symcon eine Bring! Benachrichtigung `CHANGED_LIST` sendet. Zulässig sind `0` (nie), `1`, `15`, `30`, `60` |
 
 Beispiel zum Setzen der Eigenschaften per Script:  
@@ -117,10 +116,27 @@ Wird der Text der Variable geändert, werden die Unterschiede zur Liste an Bring
 
 ![Kachel 7 × 4](imgs/tile_instance_7x4.png)  
 
-![Kachel maximiert](imgs/tile_list.png)  
+![Kachel maximiert](imgs/tile_instance_max.png)  
 
-In der Kachel werden die Artikel mit ihrem Bild angezeigt. Ein Klick auf einen Artikel unter `Kaufen` verschiebt ihn nach `Zuletzt verwendet`, ein Klick auf einen Artikel unter `Zuletzt verwendet` setzt ihn wieder auf die Liste. Die Spezifikation kann im Textfeld unter dem Artikel geändert werden, sie wird mit der Eingabetaste oder beim Verlassen des Feldes übernommen. Über die Suchzeile können Artikel gesucht und mit der Eingabetaste (auf Smartphones und Tablets mit der Senden-Taste der Bildschirmtastatur) hinzugefügt werden.  
-Artikel, die in der Bring!-App gelöscht werden, verschwinden nach der nächsten Aktualisierung der Liste auch aus der Kachel. Der runde Knopf neben der Suchzeile lädt die Liste sofort neu.  
+Die Kachel folgt den Farben der Visualisierung (auch im dunklen Design) und passt ihren Inhalt an die Größe an:  
+
+- 1 × 1: Anzahl der Artikel, die zu kaufen sind.  
+- 3 × 2: Eingabefeld und die Artikel, die zu kaufen sind.  
+- 7 × 4 und maximiert: links die Anzahl, die Benachrichtigungen und der Zeitpunkt der letzten Aktualisierung, rechts die Liste mit der Auswahl `Kaufen` / `Zuletzt verwendet` und dem Suchfeld. Ab etwa 900 Pixel Breite ist die Liste zweispaltig.  
+
+Bedienung:  
+
+- Ein Klick auf einen Artikel unter `Kaufen` hakt ihn ab (er wandert nach `Zuletzt verwendet`). Der Hinweis am unteren Rand bietet dafür einige Sekunden lang `Rückgängig` an.  
+- Ein Klick auf einen Artikel unter `Zuletzt verwendet` setzt ihn wieder auf die Liste.  
+- Der Stift klappt einen Artikel auf: Dort können der Name (z. B. bei einem Schreibfehler) und die Angabe (z. B. die Menge) geändert und der Artikel als dringend an die Mitglieder der Liste gemeldet werden. Bring! kennt kein Umbenennen, bei einem geänderten Namen wird der Artikel deshalb durch einen neuen ersetzt.  
+- Der Papierkorb an einem Artikel unter `Zuletzt verwendet` entfernt ihn nach einer Sicherheitsabfrage ganz aus der Liste.  
+- Das Eingabefeld sucht in beiden Listen und im Artikelkatalog von Bring!. Ein Klick auf einen Treffer oder die Eingabetaste (auf Smartphones und Tablets die Senden-Taste der Bildschirmtastatur) fügt den Artikel hinzu.  
+- Die farbigen Schaltflächen senden eine Benachrichtigung an die Mitglieder der Liste, nach einer Sicherheitsabfrage. Beschriftung und Farbe stammen aus der Darstellung der Variable `Sende Benachrichtigung`.  
+- `Stand <Uhrzeit>` lädt die Liste sofort neu.  
+
+Die Schaltflächen für Benachrichtigungen und `Dringend melden` erscheinen nur, wenn die zugehörige Statusvariable in der Konfiguration aktiviert ist und ihre Aktion nicht deaktiviert wurde.  
+Wer statt der eigenen Kachel die Liste der Statusvariablen sehen möchte, stellt das in der Visualisierung an der Kachel um.  
+Artikel, die in der Bring!-App geändert werden, erscheinen nach der nächsten Aktualisierung der Liste auch in der Kachel.  
 Ab Symcon 9.1 nutzt die Instanz den Visualisierungstyp `Vollbild`, damit die eigene Kachel auch maximiert angezeigt wird.  
 
 ### WebFront Visualisierung
@@ -221,6 +237,20 @@ BRING_AddToRecentlyItem(12345, 'Gouda', 'Scheiben');
 
 -------
 
+```php
+boolean BRING_RemoveItem(integer $InstanzID, string $ItemName);
+```
+
+Entfernt einen Artikel ganz aus der Liste, also aus `Kaufen` und aus `Zuletzt verwendet`. `$ItemName` ist der Name des Artikels, wie er in der Liste steht. Gibt `true` zurück, wenn Bring! die Anfrage angenommen hat, auch wenn es den Artikel in der Liste nicht gab.  
+
+Beispiel:  
+
+```php
+BRING_RemoveItem(12345, 'Gouda');
+```
+
+--------
+
 ## 8. Aktionen
 
 **Grundsätzlich können alle bedienbaren Statusvariablen als Ziel einer [`Aktion`](https://www.symcon.de/service/dokumentation/konzepte/automationen/ablaufplaene/aktionen/) mit `Auf Wert schalten` angesteuert werden, so dass hier keine speziellen Aktionen benutzt werden müssen.**
@@ -233,7 +263,7 @@ BRING_AddToRecentlyItem(12345, 'Gouda', 'Scheiben');
 
 ### 2. Spenden
 
-Die Library ist für die nicht kommerzielle Nutzung kostenlos, Schenkungen als Unterstützung für den Autor werden hier akzeptiert:  
+Schenkungen als Unterstützung für den Autor werden hier akzeptiert:  
 
 [![PayPal.Me](https://img.shields.io/badge/PayPal-Me-lightblue.svg)](https://paypal.me/Nall4chan)  
 

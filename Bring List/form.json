@@ -77,17 +77,12 @@
                     ]
                 }
             ]
-        },
-        {
-            "type": "CheckBox",
-            "name": "EnableTileDisplay",
-            "caption": "Enable Tile Visualization"
         }
     ],
     "actions": [
         {
             "type": "Label",
-            "caption": "This module is free for non-commercial use,\r\nDonations in support of the author are accepted here:"
+            "caption": "Donations in support of the author are accepted here:"
         },
         {
             "type": "RowLayout",

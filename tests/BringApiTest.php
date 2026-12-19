@@ -33,6 +33,24 @@ class BringApiTest extends TestCase
         $this->assertFalse(\Bring\Api::IsValidUuid($Uuid));
     }
 
+    /**
+     * Die Frage nach dem Benutzer geht nicht an Bring: Das Konto erkennt sie an der Methode, die Kinder zeigen
+     * die Antwort als Zusammenfassung (SetSummary).
+     */
+    public function testGetUserIsAnsweredByTheAccount(): void
+    {
+        $Data = json_decode(\Bring\Api::GetUser(), true);
+        $this->assertSame(\Bring\FlowToParent::MethodGetUser, $Data[\Bring\FlowToParent::Method]);
+        $this->assertSame(\Bring\GUID::SendToIO, $Data[\Bring\FlowToParent::DataID]);
+        $this->assertNotContains(\Bring\FlowToParent::MethodGetUser, [\Bring\Api\RequestMethod::GET, \Bring\Api\RequestMethod::POST, \Bring\Api\RequestMethod::PUT]);
+        $Account = (string) file_get_contents(__DIR__ . '/../Bring Account/module.php');
+        // Die Abfrage steht vor der Statusprüfung und vor jeder Anfrage an Bring
+        $this->assertLessThan(strpos($Account, 'switch ($this->GetStatus())', strpos($Account, 'function ForwardData')), strpos($Account, 'FlowToParent::MethodGetUser'));
+        foreach (['Bring Account', 'Bring Configurator', 'Bring List'] as $Module) {
+            $this->assertStringContainsString('$this->SetSummary(', (string) file_get_contents(__DIR__ . '/../' . $Module . '/module.php'), $Module);
+        }
+    }
+
     public function testUrlsContainEncodedUuid(): void
     {
         $Cases = [
@@ -40,6 +58,7 @@ class BringApiTest extends TestCase
             \Bring\Api::GetListDetail(self::Uuid)                            => 'bringlists/' . self::Uuid . '/details',
             \Bring\Api::AddItem(self::Uuid, 'Milch', '')                     => 'bringlists/' . self::Uuid,
             \Bring\Api::AddToRecentlyItem(self::Uuid, 'Milch', '')           => 'bringlists/' . self::Uuid,
+            \Bring\Api::RemoveItem(self::Uuid, 'Milch')                      => 'bringlists/' . self::Uuid,
             \Bring\Api::ChangeMultipleItems(self::Uuid, [])                  => 'bringlists/' . self::Uuid . '/items',
             \Bring\Api::SendNotification(self::Uuid, 'CHANGED_LIST')         => 'bringnotifications/lists/' . self::Uuid,
         ];

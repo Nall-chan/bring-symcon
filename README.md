@@ -59,7 +59,6 @@ Einbinden von `Bring!` Einkauflisten in IPS.
 ## 3. Software-Installation
   
 Über den 'Module-Store' in IPS das Modul `Bring!` hinzufügen.  
-**Bei kommerzieller Nutzung (z.B. als Errichter oder Integrator) wenden Sie sich bitte an den Autor.**  
 
 ![Module-Store](imgs/install.png)  
 
@@ -149,7 +148,7 @@ Allgemeine Informationen zum Hinzufügen von Instanzen in der [Dokumentation der
 
 ### 3. Spenden  
   
-Die Library ist für die nicht kommerzielle Nutzung kostenlos, Schenkungen als Unterstützung für den Autor werden hier akzeptiert:  
+Schenkungen als Unterstützung für den Autor werden hier akzeptiert:  
 
 [![PayPal.Me](https://img.shields.io/badge/PayPal-Me-lightblue.svg)](https://paypal.me/Nall4chan)  
 

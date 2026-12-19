@@ -105,6 +105,7 @@ class BringAccount extends IPSModuleStrict
         //Never delete this line!
         parent::ApplyChanges();
         $this->RefreshFailures = 0;
+        $this->UpdateSummary();
         if ($this->ReadAttributeInteger(\Bring\Attribute::AccessTokenExpiresIn)) {
             $this->RefreshToken();
         } elseif ($this->ReadAttributeString(\Bring\Attribute::EMail) && $this->ReadAttributeString(\Bring\Attribute::Password)) {
@@ -149,6 +150,7 @@ class BringAccount extends IPSModuleStrict
                 $this->UpdateFormField('Username', 'value', $this->ReadAttributeString(\Bring\Attribute::EMail));
                 $this->UpdateFormField('Login', 'visible', true);
                 $this->UpdateFormField('LoginPopup', 'visible', true);
+                $this->UpdateSummary();
                 $this->SetStatus(IS_INACTIVE);
                 break;
         }
@@ -216,6 +218,10 @@ class BringAccount extends IPSModuleStrict
     {
         $Data = json_decode($JSONString, true);
         $this->SendDebug(__FUNCTION__, $Data, 0);
+        // Frage der Kinder nach dem angemeldeten Benutzer (für ihre Zusammenfassung): ohne Anfrage an Bring, in jedem Status
+        if (($Data[\Bring\FlowToParent::Method] ?? '') === \Bring\FlowToParent::MethodGetUser) {
+            return serialize($this->GetUser());
+        }
         switch ($this->GetStatus()) {
             case IS_ACTIVE:
                 break;
@@ -302,8 +308,34 @@ class BringAccount extends IPSModuleStrict
         $this->WriteAttributeString(\Bring\Attribute::Uuid, $Result[\Bring\Attribute::Uuid]);
         $this->WriteAttributeString(\Bring\Attribute::PublicUuid, $Result[\Bring\Attribute::PublicUuid]);
         $this->UpdateTokenData($Result);
+        $this->UpdateSummary();
         $this->LoadProfile($Result[\Bring\Attribute::Uuid], $Result[\Bring\Attribute::PublicUuid]);
         return '';
+    }
+
+    /**
+     * GetUser
+     *
+     * @return string E-Mail-Adresse des angemeldeten Benutzers, leer wenn niemand angemeldet ist
+     */
+    private function GetUser(): string
+    {
+        if ($this->ReadAttributeString(\Bring\Attribute::Uuid) === '') {
+            return '';
+        }
+        return $this->ReadAttributeString(\Bring\Attribute::EMail);
+    }
+
+    /**
+     * UpdateSummary
+     *
+     * Zeigt den angemeldeten Benutzer als Zusammenfassung im Objektbaum (nur Anzeige, keine Datenquelle).
+     *
+     * @return void
+     */
+    private function UpdateSummary(): void
+    {
+        $this->SetSummary($this->GetUser());
     }
 
     /**

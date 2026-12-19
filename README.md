@@ -43,7 +43,7 @@ Einbinden von `Bring!` Einkauflisten in IPS.
 - Bring! bietet keine offizielle, dokumentierte Schnittstelle für Privatanwender. Die Library nutzt die Schnittstelle der Bring! Web-App (`web.getbring.com`). Diese Schnittstelle wurde aus dem Datenverkehr der Web-App analysiert (Grundlage für die Endpunkte war [helvete003/bring-api](https://github.com/helvete003/bring-api), das Repository enthält keine Lizenzangabe, Code wurde nicht übernommen).
 - Ändert Bring! die Schnittstelle, kann die Library ohne Vorankündigung nicht mehr funktionieren.
 - Die Library ist nicht von Bring! (Bring! Labs AG) autorisiert oder unterstützt. Bring!-Bilder (Artikel-Icons) und der Artikelkatalog werden von den Servern von Bring! geladen und in einem Cache-Ordner im Temp-Verzeichnis des Systems zwischengespeichert.
-- Nicht umgesetzt sind u.a. das Anlegen eigener Artikel mit eigenen Icons, das Verwalten von Listen und deren Mitgliedern sowie das Löschen von Artikeln aus „Zuletzt verwendet“.
+- Nicht umgesetzt sind u.a. das Anlegen eigener Artikel mit eigenen Icons sowie das Verwalten von Listen und deren Mitgliedern.
 
 ### Zur Integration von Geräten
 

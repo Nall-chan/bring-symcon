@@ -6,6 +6,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../libs/BringAPI.php';
+require_once __DIR__ . '/../libs/Constants.php';
 
 class BringApiTest extends TestCase
 {

@@ -39,4 +39,26 @@ class HttpHeaderTest extends TestCase
         $this->assertSame('text/plain', \Bring\HttpHeader::MimeType(['content-type' => ['text/html', 'text/plain']]));
         $this->assertSame('', \Bring\HttpHeader::MimeType([]));
     }
+
+    public function testRetryAfter(): void
+    {
+        $Now = 1797691112;
+        $Call = fn (string $Raw) => \Bring\HttpHeader::RetryAfter(\Bring\HttpHeader::Parse($Raw), 5, 900, $Now);
+        // Header fehlt oder ist nicht auswertbar: eigene Pause
+        $this->assertSame(5, $Call("HTTP/1.1 429 \r\nContent-Length: 0"));
+        $this->assertSame(5, $Call('Retry-After: soon'));
+        $this->assertSame(5, $Call('Retry-After: -3'));
+        $this->assertSame(5, $Call('Retry-After: 1.5'));
+        // Sekunden
+        $this->assertSame(30, $Call('Retry-After: 30'));
+        $this->assertSame(30, $Call("retry-after:  30 \r\n"));
+        $this->assertSame(1, $Call('Retry-After: 0'));
+        $this->assertSame(900, $Call('Retry-After: 86400'));
+        // HTTP-Datum
+        $this->assertSame(60, $Call('Retry-After: ' . gmdate('D, d M Y H:i:s', $Now + 60) . ' GMT'));
+        $this->assertSame(1, $Call('Retry-After: ' . gmdate('D, d M Y H:i:s', $Now - 60) . ' GMT'));
+        $this->assertSame(900, $Call('Retry-After: ' . gmdate('D, d M Y H:i:s', $Now + 86400) . ' GMT'));
+        // Mehrfach vorhanden: der letzte Wert zählt
+        $this->assertSame(20, $Call("Retry-After: 10\r\nRetry-After: 20"));
+    }
 }

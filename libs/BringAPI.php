@@ -14,6 +14,8 @@ declare(strict_types=1);
  */
 
 namespace Bring{
+    require_once __DIR__ . '/DataFlow.php';
+
     class Api
     {
         public const BringRestURL = 'https://api.getbring.com/rest/v2/';
@@ -284,128 +286,6 @@ namespace Bring{
             return 'bringlists/' . rawurlencode($ListUuid) . $Suffix;
         }
     }
-
-    /**
-     * GUID
-     */
-    class GUID
-    {
-        public const Account = '{C6D2590B-D9DB-113F-5EF1-9323E7B9DBDA}';
-        public const List = '{44D63530-0E14-8B8F-3E1A-A79728240524}';
-        public const SendToIO = '{63EFC3AC-198A-DE2F-1770-F98D7E61A5D0}';
-    }
-
-    /**
-     * Property
-     */
-    class Property
-    {
-        public const ListUuid = 'listUuid';
-        public const RefreshInterval = 'RefreshInterval';
-        public const EnableTextboxVariable = 'EnableTextboxVariable';
-        public const EnableRefreshIntegerVariable = 'EnableRefreshIntegerVariable';
-        public const EnableNotificationIntegerVariable = 'EnableNotificationIntegerVariable';
-        public const EnableNotificationStringVariable = 'EnableNotificationStringVariable';
-        public const AutomaticallySendNotification = 'AutomaticallySendNotification';
-
-    }
-
-    /**
-     * Attribute
-     */
-    class Attribute
-    {
-        public const Uuid = 'uuid';
-        public const Name = 'name';
-        public const EMail = 'email';
-        public const Password = 'password';
-        public const PublicUuid = 'publicUuid';
-        public const AccessToken = 'access_token';
-        public const RefreshToken = 'refresh_token';
-        /**
-         * Schlüssel 'expires_in' der API (Gültigkeit in Sekunden). Als Attribut der Instanz steht darunter der Ablaufzeitpunkt (Unix-Zeit).
-         */
-        public const AccessTokenExpiresIn = 'expires_in';
-        public const UserImage = 'UserImage';
-        public const ListLocale = 'ListLocale';
-        public const AllLists = 'AllLists';
-    }
-
-    /**
-     * Timer
-     */
-    class Timer
-    {
-        public const RefreshToken = 'RefreshToken';
-        public const RefreshList = 'RefreshList';
-        public const SendListChangeNotification = 'SendListChangeNotification';
-    }
-
-    /**
-     * Variable
-     */
-    class Variable
-    {
-        public const TextBox = 'TextBox';
-        public const Reload = 'Reload';
-        public const Notify = 'Notify';
-        public const UrgentItem = 'UrgentItem';
-    }
-
-    /**
-     * TileAction
-     *
-     * Aktionen, die die Kachel (libs/tile/tile.js, Bring List/tile.js) per requestAction auslöst.
-     */
-    class TileAction
-    {
-        public const Purchased = 'purchased';
-        public const AddItem = 'addItem';
-        public const EditSpecification = 'editSpecification';
-        public const ReloadList = 'reloadList';
-        /**
-         * Artikel umbenennen (ersetzen) bzw. ganz aus der Liste entfernen.
-         */
-        public const RenameItem = 'renameItem';
-        public const RemoveItem = 'removeItem';
-        /**
-         * Die Kachel fordert ihre Daten an (beim Start).
-         */
-        public const Reload = 'TileReload';
-        /**
-         * Die Kachel fordert fehlende Artikelbilder an.
-         */
-        public const Icons = 'TileIcons';
-    }
-
-    /**
-     * VisualizationType
-     *
-     * Werte für SetVisualizationType. Die Kernel-Konstanten INSTANCE_VISUALIZATION_TYPE_* gibt es
-     * nicht in jeder unterstützten Symcon-Version (vor 9.1 fehlen sie teilweise), daher eigene Werte.
-     */
-    class VisualizationType
-    {
-        public const None = 0;
-        public const Html = 1;
-        public const HtmlFullscreen = 2;
-    }
-
-    /**
-     * FlowToParent
-     */
-    class FlowToParent
-    {
-        public const DataID = 'DataID';
-        public const Url = 'Url';
-        public const Method = 'Method';
-        public const Payload = 'Payload';
-        /**
-         * Wert für Method: keine Anfrage an Bring, das Konto liefert den angemeldeten Benutzer (E-Mail-Adresse).
-         */
-        public const MethodGetUser = 'GetUser';
-    }
-
 }
 
 namespace Bring\Api{

@@ -100,6 +100,30 @@ Allgemeine Informationen zum Hinzufügen von Instanzen in der [Dokumentation der
 
 ### 2. Changelog
 
+**Version 1.40:**  
+
+> [!IMPORTANT]
+> Bring List: Die Eigenschaft `Kachel Visualisierung aktivieren` entfällt. Ob die eigene Kachel oder die Liste der Statusvariablen erscheint, wird in der Visualisierung an der Kachel eingestellt.  
+
+**Neue Funktionen und Aktionen:**  
+
+- Bring List: Neue Funktion `BRING_RemoveItem` entfernt einen Artikel ganz aus der Liste  
+- Bring List (Kachel): Namen eines Artikels ändern (z. B. Schreibfehler) und Einträge unter `Zuletzt verwendet` ganz entfernen  
+- Bring List (Kachel): Benachrichtigungen an die Mitglieder der Liste senden und einen Artikel als dringend melden, jeweils mit Sicherheitsabfrage  
+- Bring List (Kachel): Abhaken lässt sich einige Sekunden lang rückgängig machen  
+- Bring List (Kachel): Die Suche zeigt Treffer aus der Liste, aus `Zuletzt verwendet` und aus dem Artikelkatalog zum Antippen  
+
+**Geändertes Verhalten:**  
+
+- Alle Instanzen zeigen den angemeldeten Benutzer (E-Mail-Adresse des Bring! Kontos) als Zusammenfassung im Objektbaum  
+- Bring Account: Meldet Bring! zu viele Anfragen (HTTP 429), sendet das Konto für die von Bring! genannte Wartezeit (höchstens 15 Minuten, ohne Angabe 5 Sekunden) keine Anfragen mehr und lehnt sie mit einer Meldung ab  
+- Bring List: Die Kachel wurde neu gestaltet. Sie nutzt die Farben der Visualisierung (auch im dunklen Design) und zeigt je nach Größe die Anzahl der Artikel (1 × 1), die Einkaufsliste mit Eingabefeld (3 × 2) oder den vollständigen Aufbau mit Auswahl `Kaufen` / `Zuletzt verwendet`  
+- Bring List (Kachel): Die Angabe zu einem Artikel wird über den Stift in der Zeile geändert, die Liste wird über `Stand <Uhrzeit>` neu geladen  
+
+**Fehlerbehebungen:**  
+
+- Bring List: Ein in der Bring!-App geändertes Bild eines eigenen Artikels erschien erst nach dem Übernehmen der Konfiguration, jetzt mit der nächsten Aktualisierung der Liste  
+
 **Version 1.30:**  
 
 > [!IMPORTANT]

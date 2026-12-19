@@ -6,6 +6,7 @@ eval('declare(strict_types=1);namespace BringConfigurator {?>' . file_get_conten
 eval('declare(strict_types=1);namespace BringConfigurator {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/BufferHelper.php') . '}');
 eval('declare(strict_types=1);namespace BringConfigurator {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/ParentIOHelper.php') . '}');
 require_once dirname(__DIR__) . '/libs/BringAPI.php';
+require_once dirname(__DIR__) . '/libs/Constants.php';
 
 /**
  * BringConfigurator

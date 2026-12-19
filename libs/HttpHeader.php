@@ -74,4 +74,33 @@ class HttpHeader
         }
         return strtolower(trim(explode(';', (string) $Value)[0]));
     }
+
+    /**
+     * Wartezeit in Sekunden aus dem Header Retry-After (Sekunden oder HTTP-Datum).
+     *
+     * @param  array $Headers Ergebnis von Parse()
+     * @param  int   $Default Wartezeit, wenn der Header fehlt oder nicht auswertbar ist
+     * @param  int   $Max     längste Wartezeit
+     * @param  int   $Now     aktuelle Zeit (Unix-Zeit) für die Auswertung eines Datums
+     * @return int   mindestens 1, höchstens $Max
+     */
+    public static function RetryAfter(array $Headers, int $Default, int $Max, int $Now): int
+    {
+        $Value = $Headers['retry-after'] ?? '';
+        if (is_array($Value)) {
+            $Value = (string) end($Value);
+        }
+        $Value = trim((string) $Value);
+        $Seconds = $Default;
+        if (ctype_digit($Value)) {
+            $Seconds = (int) $Value;
+        } elseif (preg_match('/^[A-Za-z]{3}, /', $Value) === 1) {
+            // HTTP-Datum, z.B. "Wed, 21 Oct 2026 07:28:00 GMT"
+            $Time = strtotime($Value);
+            if ($Time !== false) {
+                $Seconds = $Time - $Now;
+            }
+        }
+        return max(1, min($Max, $Seconds));
+    }
 }

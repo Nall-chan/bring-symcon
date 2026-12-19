@@ -22,6 +22,7 @@
             "Server error": "Serverfehler",
             "Request Timeout": "Zeitüberschreitung der Anfrage",
             "Too Many Requests": "Zu viele Anfragen",
+            "Too many requests, next attempt in %d seconds": "Zu viele Anfragen, nächster Versuch in %d Sekunden",
             "Bad Gateway": "Fehlerhaftes Gateway",
             "Service Unavailable": "Dienst nicht verfügbar",
             "Gateway Timeout": "Zeitüberschreitung des Gateways",

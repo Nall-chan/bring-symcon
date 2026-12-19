@@ -8,6 +8,8 @@ eval('declare(strict_types=1);namespace BringList {?>' . file_get_contents(dirna
 eval('declare(strict_types=1);namespace BringList {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/AttributeArrayHelper.php') . '}');
 eval('declare(strict_types=1);namespace BringList {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/VariableProfileHelper.php') . '}');
 require_once dirname(__DIR__) . '/libs/BringAPI.php';
+require_once dirname(__DIR__) . '/libs/Constants.php';
+require_once dirname(__DIR__) . '/libs/TileAction.php';
 require_once dirname(__DIR__) . '/libs/CachePath.php';
 require_once dirname(__DIR__) . '/libs/ItemList.php';
 require_once dirname(__DIR__) . '/libs/VariablePresentation.php';

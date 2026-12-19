@@ -6,6 +6,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../libs/BringAPI.php';
+require_once __DIR__ . '/../libs/Constants.php';
 require_once __DIR__ . '/../libs/TokenLogic.php';
 
 class TokenLogicTest extends TestCase

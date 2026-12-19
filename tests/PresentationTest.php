@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 // Konstanten der Darstellungen aus den Stubs (gleicher Weg wie stubs/autoload.php, keine Doppeldefinition)
 include_once __DIR__ . '/stubs/ConstantStubs.php';
 require_once __DIR__ . '/../libs/BringAPI.php';
+require_once __DIR__ . '/../libs/Constants.php';
 require_once __DIR__ . '/../libs/VariablePresentation.php';
 
 /**

@@ -7,9 +7,11 @@ eval('declare(strict_types=1);namespace BringAccount {?>' . file_get_contents(di
 eval('declare(strict_types=1);namespace BringAccount {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/BufferHelper.php') . '}');
 eval('declare(strict_types=1);namespace BringAccount {?>' . file_get_contents(dirname(__DIR__) . '/libs/helper/SemaphoreHelper.php') . '}');
 require_once dirname(__DIR__) . '/libs/BringAPI.php';
+require_once dirname(__DIR__) . '/libs/Constants.php';
 require_once dirname(__DIR__) . '/libs/DebugMask.php';
 require_once dirname(__DIR__) . '/libs/TokenLogic.php';
 require_once dirname(__DIR__) . '/libs/HttpHeader.php';
+require_once dirname(__DIR__) . '/libs/HttpPayload.php';
 
 /**
  * BringAccount
@@ -22,6 +24,7 @@ require_once dirname(__DIR__) . '/libs/HttpHeader.php';
  * @license       Custom Non-Commercial Share-Alike License (see LICENSE)
  *
  * @property int $RefreshFailures Anzahl aufeinanderfolgender Fehlversuche bei Login/Token-Refresh
+ * @property int $BlockedUntil Zeitpunkt (Unix-Zeit), bis zu dem nach HTTP 429 keine Anfrage an Bring geht
  *
  * @method bool SendDebug(string $Message, mixed $Data, int $Format)
  */
@@ -36,6 +39,14 @@ class BringAccount extends IPSModuleStrict
      * Status: Bring ist nicht erreichbar (mehrere Versuche in Folge fehlgeschlagen).
      */
     private const StatusConnectionError = IS_EBASE + 2;
+    /**
+     * Pause in Sekunden nach HTTP 429 (Too Many Requests), wenn Bring keine Wartezeit (Retry-After) nennt.
+     */
+    private const RateLimitPause = 5;
+    /**
+     * Längste Pause in Sekunden, die von Bring (Retry-After) übernommen wird.
+     */
+    private const RateLimitMaxPause = 900;
     /**
      * Fehlertext der letzten Anfrage von DoRequest (leer bei Erfolg).
      * DoRequest gibt selbst nichts aus, der Aufrufer entscheidet, ob der Fehler gemeldet wird.
@@ -82,6 +93,9 @@ class BringAccount extends IPSModuleStrict
         $this->RegisterAttributeString(\Bring\Attribute::UserImage, '');
         $this->RegisterTimer(\Bring\Timer::RefreshToken, 0, 'IPS_RequestAction(' . $this->InstanceID . ',"' . \Bring\Timer::RefreshToken . '",true);');
         $this->RefreshFailures = 0;
+        // Nur hier und nicht in ApplyChanges: Die Pause nach HTTP 429 soll ein Übernehmen der Konfiguration
+        // (auch das Wiederverbinden durch Symcon) überdauern. Ein abgelaufener Zeitpunkt hat keine Wirkung.
+        $this->BlockedUntil = 0;
     }
 
     /**
@@ -500,6 +514,14 @@ class BringAccount extends IPSModuleStrict
      */
     private function DoRequest(string $RequestMethod = \Bring\Api\RequestMethod::GET, string $RequestURL = '', array $Payload = [], bool $IsLogin = false): array|string|bool
     {
+        // Pause nach HTTP 429: Bis zum Ablauf geht keine Anfrage an Bring
+        $Wait = $this->BlockedUntil - time();
+        if ($Wait > 0) {
+            $this->SendDebug('Too Many Requests', 'Request skipped, ' . $Wait . ' s left', 0);
+            $this->LastHttpCode = 429;
+            $this->LastError = sprintf($this->Translate('Too many requests, next attempt in %d seconds'), $Wait);
+            return false;
+        }
         $Parameter = '';
         $ContentType = '';
         $ch = curl_init();
@@ -517,7 +539,7 @@ class BringAccount extends IPSModuleStrict
                 // No break. Add additional comment above this line if intentional
             case \Bring\Api\RequestMethod::PUT:
                 curl_setopt($ch, CURLOPT_URL, \Bring\Api::BringRestURL . $RequestURL);
-                $Parameter = self::BuildPayload($Payload, $ContentType);
+                $Parameter = \Bring\HttpPayload::Build($Payload, $ContentType);
                 curl_setopt($ch, CURLOPT_POSTFIELDS, $Parameter);
                 break;
         }
@@ -551,7 +573,8 @@ class BringAccount extends IPSModuleStrict
                 $Result = '';
             }
         }
-        $MimeType = \Bring\HttpHeader::MimeType(\Bring\HttpHeader::Parse($Header));
+        $ResponseHeader = \Bring\HttpHeader::Parse($Header);
+        $MimeType = \Bring\HttpHeader::MimeType($ResponseHeader);
         $this->SendDebug('Result Headers:' . $_IPS['THREAD'], \Bring\DebugMask::HeaderBlock($Header), 0);
         $this->SendDebug('Result Body:' . $_IPS['THREAD'], \Bring\DebugMask::Body((string) $Result, $MimeType), 0);
 
@@ -575,6 +598,12 @@ class BringAccount extends IPSModuleStrict
                     $ErrorText = self::$http_error[$HttpCode] ?? 'HTTP error';
                     $this->SendDebug($ErrorText, $HttpCode, 0);
                     $this->LastError = $this->Translate($ErrorText) . ' (' . $HttpCode . ')';
+                    if ($HttpCode == 429) {
+                        // Bring drosselt: Wartezeit von Bring übernehmen, sonst die eigene Pause
+                        $Pause = \Bring\HttpHeader::RetryAfter($ResponseHeader, self::RateLimitPause, self::RateLimitMaxPause, time());
+                        $this->BlockedUntil = time() + $Pause;
+                        $this->SendDebug('Too Many Requests', 'Pause ' . $Pause . ' s', 0);
+                    }
                     $Result = false;
                     break;
                 }
@@ -601,23 +630,6 @@ class BringAccount extends IPSModuleStrict
         }
         $this->SendDebug('Result:' . $_IPS['THREAD'], is_array($Result) ? \Bring\DebugMask::Data($Result) : \Bring\DebugMask::Image($Result), 0);
         return $Result;
-    }
-
-    /**
-     * BuildPayload
-     *
-     * @param  array $Payload
-     * @param  string $ContentType wird mit dem passenden Content-Type belegt
-     * @return string
-     */
-    private static function BuildPayload(array $Payload, string &$ContentType): string
-    {
-        if (isset($Payload[0]) && ($Payload[0][0] == '{')) {
-            $ContentType = 'application/json; charset=utf-8';
-            return $Payload[0];
-        }
-        $ContentType = 'application/x-www-form-urlencoded;charset=UTF-8';
-        return http_build_query($Payload);
     }
 
     /**

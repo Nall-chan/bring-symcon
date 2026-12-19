@@ -123,7 +123,7 @@ class TileTest extends TestCase
         $Source = (string) file_get_contents(self::ModuleDir . 'module.php');
         $this->assertStringNotContainsString('EnableTileDisplay', $Source);
         $this->assertStringNotContainsString('EnableTileDisplay', (string) file_get_contents(self::ModuleDir . 'form.json'));
-        $this->assertStringNotContainsString('EnableTileDisplay', (string) file_get_contents(__DIR__ . '/../libs/BringAPI.php'));
+        $this->assertStringNotContainsString('EnableTileDisplay', (string) file_get_contents(__DIR__ . '/../libs/Constants.php'));
         // Jede Kachel muss die Aktion zum Nachladen beantworten
         $this->assertStringContainsString('case \Bring\TileAction::Reload:', $Source);
         $this->assertStringContainsString("BR.act('TileReload', true)", (string) file_get_contents(self::TileDir . 'tile.js'));

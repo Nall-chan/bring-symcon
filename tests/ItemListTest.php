@@ -130,4 +130,37 @@ class ItemListTest extends TestCase
         $this->assertSame([], \Bring\ItemList::RemovedNames([], $New));
         $this->assertSame(['A', 'B', 'C'], \Bring\ItemList::RemovedNames($Old, []));
     }
+
+    public function testUserIconsKeepsOnlyNameAndIcon(): void
+    {
+        $Detail = [
+            ['uuid' => 'u1', 'itemId' => 'Camembert', 'listUuid' => 'l', 'userIconItemId' => 'Käse', 'userSectionId' => 'Milch & Käse', 'assignedTo' => '', 'imageUrl' => ''],
+            ['uuid' => 'u2', 'itemId' => '123', 'userIconItemId' => 'Zahl'],
+            ['uuid' => 'u3', 'itemId' => 'ohne Bild'],
+            ['uuid' => 'u4', 'itemId' => '', 'userIconItemId' => 'leer'],
+            'kein Eintrag',
+        ];
+        $Icons = \Bring\ItemList::UserIcons($Detail);
+        $this->assertSame(['Camembert' => 'Käse', 123 => 'Zahl'], $Icons);
+        $this->assertTrue(array_key_exists('123', $Icons));
+        $this->assertSame([], \Bring\ItemList::UserIcons([]));
+    }
+
+    public function testUserIconsStaysSmall(): void
+    {
+        // 2000 eigene Artikel mit allen Feldern der Listendetails: der Buffer muss deutlich unter 256 kB bleiben.
+        $Detail = [];
+        for ($i = 0; $i < 2000; $i++) {
+            $Detail[] = ['uuid' => sprintf('%08x-0000-0000-0000-%012x', $i, $i), 'itemId' => 'Artikel ' . $i, 'listUuid' => str_repeat('a', 36), 'userIconItemId' => 'Bild ' . $i, 'userSectionId' => 'Abschnitt', 'assignedTo' => '', 'imageUrl' => ''];
+        }
+        $this->assertGreaterThan(256 * 1024, strlen(serialize($Detail)));
+        $this->assertLessThan(128 * 1024, strlen(serialize(\Bring\ItemList::UserIcons($Detail))));
+    }
+
+    public function testListModuleStoresOnlyUserIcons(): void
+    {
+        $Source = (string) file_get_contents(__DIR__ . '/../Bring List/module.php');
+        $this->assertStringContainsString('$this->UserDefinedItems = \Bring\ItemList::UserIcons($ListDetail);', $Source);
+        $this->assertDoesNotMatchRegularExpression('/\$this->UserDefinedItems\s*=\s*\$ListDetail/', $Source);
+    }
 }

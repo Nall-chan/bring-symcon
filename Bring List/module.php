@@ -26,7 +26,7 @@ require_once dirname(__DIR__) . '/libs/VariablePresentation.php';
  *
  *
  * @property int $ParentID
- * @property array $UserDefinedItems
+ * @property array $UserDefinedItems Eigene Artikel: itemId => userIconItemId
  * @property array $List
  * @property int $LastUpdate
  * @method void RegisterParent()
@@ -398,7 +398,7 @@ class BringList extends IPSModuleStrict
         if ($ListDetail === false) {
             return false;
         }
-        $this->UserDefinedItems = $ListDetail;
+        $this->UserDefinedItems = \Bring\ItemList::UserIcons($ListDetail);
         $OldList = $this->List;
         $this->List = $Result;
         $this->LastUpdate = time();
@@ -908,7 +908,7 @@ class BringList extends IPSModuleStrict
         if (($File !== '') && file_exists($File)) {
             $Names = array_filter($this->ReadCatalog($File), 'is_string');
         }
-        $Names = array_merge(array_values($Names), array_column($this->UserDefinedItems, 'itemId'));
+        $Names = array_merge(array_values($Names), array_map('strval', array_keys($this->UserDefinedItems)));
         return array_values(array_unique(array_filter($Names, fn ($Name): bool => is_string($Name) && ($Name !== ''))));
     }
 
@@ -1284,13 +1284,13 @@ class BringList extends IPSModuleStrict
     private function GetIconKey(string $Name): string
     {
         $UserDefinedItems = $this->UserDefinedItems;
-        $UserDefinedItemIdColumn = array_column($UserDefinedItems, 'itemId');
-        $Index = array_search($Name, $UserDefinedItemIdColumn);
-        if ($Index === false) {
-            // Index wird hier zum Flag: true, wenn der Artikel im Katalog gefunden wurde.
-            $Name = mb_strtolower($this->TranslateItemNameFromUserLocal($Name, $Index));
+        if (array_key_exists($Name, $UserDefinedItems)) {
+            $Index = true;
+            $Name = mb_strtolower((string) $UserDefinedItems[$Name]);
         } else {
-            $Name = mb_strtolower($UserDefinedItems[$Index]['userIconItemId']);
+            // Index wird hier zum Flag: true, wenn der Artikel im Katalog gefunden wurde.
+            $Index = false;
+            $Name = mb_strtolower($this->TranslateItemNameFromUserLocal($Name, $Index));
         }
         $IconName = self::convertIconName($Name);
         // Nur bekannte Artikel haben ein eigenes Bild bei Bring.

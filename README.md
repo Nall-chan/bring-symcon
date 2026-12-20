@@ -100,6 +100,12 @@ Allgemeine Informationen zum Hinzufügen von Instanzen in der [Dokumentation der
 
 ### 2. Changelog
 
+**Version 1.41:**  
+
+**Fehlerbehebungen:**  
+
+- Bring List: Bei vielen eigenen Artikeln meldete Symcon seit Version 1.40 bei jeder Aktualisierung der Liste `Buffer 'UserDefinedItems' ist über 256 kB`. Die Instanz speichert von den eigenen Artikeln jetzt nur noch Name und zugeordnetes Bild  
+
 **Version 1.40:**  
 
 > [!IMPORTANT]

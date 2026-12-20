@@ -119,4 +119,25 @@ class ItemList
         };
         return array_values(array_diff($Names($OldList), $Names($NewList)));
     }
+
+    /**
+     * Eigene Artikel aus den Listendetails mit dem in der Bring-App zugeordneten Bild.
+     *
+     * Behält nur Artikelname und Bild. Die vollständige Antwort kann bei vielen Artikeln
+     * über 256 kB groß sein (Warnung „Buffer … ist über 256 kB“).
+     *
+     * @param  array $ListDetail Antwort von Bring\Api::GetListDetail
+     * @return array<string, string> itemId => userIconItemId (numerische Namen werden zu int-Schlüsseln)
+     */
+    public static function UserIcons(array $ListDetail): array
+    {
+        $Items = [];
+        foreach ($ListDetail as $Item) {
+            if (!is_array($Item) || !is_string($Item['itemId'] ?? null) || ($Item['itemId'] === '') || !is_string($Item['userIconItemId'] ?? null)) {
+                continue;
+            }
+            $Items[$Item['itemId']] = $Item['userIconItemId'];
+        }
+        return $Items;
+    }
 }
